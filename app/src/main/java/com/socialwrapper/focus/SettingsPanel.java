@@ -3,8 +3,12 @@ package com.socialwrapper.focus;
 import android.app.Activity;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -12,15 +16,14 @@ import android.widget.TextView;
 
 final class SettingsPanel {
     interface Listener {
-        void onLimitChanged(boolean screens, int amount);
         void onFilterChanged();
         void onClose();
     }
 
     private SettingsPanel() {}
 
-    static ScrollView create(Activity activity, SocialPreferences preferences,
-                             int dailyScreens, int dailyMinutes, Listener listener) {
+    static ScrollView create(Activity activity, SocialPreferences preferences, UsageManager usage,
+                             Listener listener) {
         ScrollView scroll = new ScrollView(activity);
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -28,10 +31,9 @@ final class SettingsPanel {
         panel.setBackgroundColor(Color.rgb(16, 17, 26));
         panel.addView(label(activity, "Daily limits", 22, true, Color.WHITE));
         panel.addView(label(activity, "Limits are shared across all three sites and reset at local midnight.", 14, false, Color.LTGRAY));
-        panel.addView(label(activity, "Feed screens per day", 16, true, Color.WHITE));
-        panel.addView(stepper(activity, dailyScreens, true, listener));
+        addScreenLimit(activity, panel, usage);
         panel.addView(label(activity, "Minutes per day", 16, true, Color.WHITE));
-        panel.addView(stepper(activity, dailyMinutes, false, listener));
+        panel.addView(minutesStepper(activity, usage));
         panel.addView(label(activity, "Content filters", 22, true, Color.WHITE));
         addSwitch(activity, panel, preferences, "Hide Search and Explore", "hideSearch", true, listener);
         addSwitch(activity, panel, preferences, "Hide Trends and recommendations", "hideTrends", true, listener);
@@ -45,23 +47,69 @@ final class SettingsPanel {
         return scroll;
     }
 
-    private static View stepper(Activity activity, int value, boolean screens, Listener listener) {
+    private static void addScreenLimit(Activity activity, LinearLayout panel, UsageManager usage) {
+        Switch toggle = toggle(activity, "Limit feed scrolling", usage.isScreenLimitEnabled());
+        toggle.setOnCheckedChangeListener((button, checked) -> usage.setScreenLimitEnabled(checked));
+        panel.addView(toggle);
+
+        EditText input = new EditText(activity);
+        input.setId(View.generateViewId());
+        input.setSingleLine(true);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setSelectAllOnFocus(true);
+        input.setTextColor(Color.WHITE);
+        input.setText(Integer.toString(usage.getDailyScreens()));
+        input.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
+
+            @Override public void afterTextChanged(Editable text) {
+                try {
+                    int screens = Integer.parseInt(text.toString());
+                    if (screens > 0) {
+                        usage.setDailyScreens(screens);
+                        input.setError(null);
+                        return;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // Keep the last valid value while the field is empty or out of range.
+                }
+                input.setError("Enter a whole number from 1 to 2,147,483,647");
+            }
+        });
+        input.setOnFocusChangeListener((view, focused) -> {
+            if (!focused && input.getError() != null) {
+                input.setText(Integer.toString(usage.getDailyScreens()));
+            }
+        });
+
+        TextView title = label(activity, "Feed screens per day", 16, true, Color.WHITE);
+        title.setLabelFor(input.getId());
+        panel.addView(title);
+
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView valueText = label(activity, screens ? value + " screens" : value + " minutes", 17, true, Color.WHITE);
-        int[] currentValue = {value};
         Button less = button(activity, "−");
         Button more = button(activity, "+");
-        less.setOnClickListener(v -> {
-            currentValue[0] = Math.max(1, currentValue[0] - 1);
-            listener.onLimitChanged(screens, -1);
-            valueText.setText(screens ? currentValue[0] + " screens" : currentValue[0] + " minutes");
-        });
+        less.setOnClickListener(v -> input.setText(Integer.toString(Math.max(1, usage.getDailyScreens() - 1))));
         more.setOnClickListener(v -> {
-            currentValue[0] = Math.min(screens ? 200 : 240, currentValue[0] + 1);
-            listener.onLimitChanged(screens, 1);
-            valueText.setText(screens ? currentValue[0] + " screens" : currentValue[0] + " minutes");
+            int screens = usage.getDailyScreens();
+            if (screens < Integer.MAX_VALUE) input.setText(Integer.toString(screens + 1));
         });
+        row.addView(less);
+        row.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(more);
+        panel.addView(row);
+    }
+
+    private static View minutesStepper(Activity activity, UsageManager usage) {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView valueText = label(activity, usage.getDailyMinutes() + " minutes", 17, true, Color.WHITE);
+        Button less = button(activity, "−");
+        Button more = button(activity, "+");
+        less.setOnClickListener(v -> valueText.setText(usage.adjustDailyMinutes(-1) + " minutes"));
+        more.setOnClickListener(v -> valueText.setText(usage.adjustDailyMinutes(1) + " minutes"));
         row.addView(less);
         row.addView(valueText, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(more);
@@ -70,16 +118,21 @@ final class SettingsPanel {
 
     private static void addSwitch(Activity activity, LinearLayout panel, SocialPreferences preferences,
                                   String text, String key, boolean defaultValue, Listener listener) {
-        Switch toggle = new Switch(activity);
-        toggle.setText(text);
-        toggle.setTextColor(Color.WHITE);
-        toggle.setTextSize(15);
-        toggle.setChecked(preferences.getBoolean(key, defaultValue));
+        Switch toggle = toggle(activity, text, preferences.getBoolean(key, defaultValue));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             preferences.setBoolean(key, checked);
             listener.onFilterChanged();
         });
         panel.addView(toggle);
+    }
+
+    private static Switch toggle(Activity activity, String text, boolean checked) {
+        Switch toggle = new Switch(activity);
+        toggle.setText(text);
+        toggle.setTextColor(Color.WHITE);
+        toggle.setTextSize(15);
+        toggle.setChecked(checked);
+        return toggle;
     }
 
     private static TextView label(Activity activity, String text, int size, boolean bold, int color) {

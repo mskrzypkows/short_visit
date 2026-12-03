@@ -16,7 +16,6 @@ import android.webkit.WebViewClient;
 final class SocialBrowser {
     interface ScrollCallbacks {
         boolean onScroll(double delta, double viewport);
-        void onScrollLimitAttempt();
     }
 
     private final Activity activity;
@@ -87,7 +86,7 @@ final class SocialBrowser {
     void injectFilters() {
         String script = "(function(){"
                 + "const first=!window.__focusInstalled;window.__focusInstalled=true;"
-                + "const native=window.FocusBridge;let sentY=window.scrollY,locked=false;"
+                + "const native=window.FocusBridge;let sentY=window.scrollY;"
                 + "const pref=" + preferences.filterSettingsJson() + ";"
                 + "window.__focusVideoScrollEnabled=pref.blockVideoScroll;"
                 + "const host=location.hostname,videoSite=host==='x.com'||host.endsWith('.x.com')||host==='twitter.com'||host.endsWith('.twitter.com')||host==='facebook.com'||host.endsWith('.facebook.com')||host==='fb.com'||host.endsWith('.fb.com');"
@@ -96,7 +95,11 @@ final class SocialBrowser {
                 + "if(pref.videos&&videoSite)css.push('a[href*=\"/reel/\"],a[href*=\"/reels/\"],a[href*=\"/i/videos\"],a[href*=\"/videos/\"],a[href*=\"/watch\"],article:has(video),article:has([data-video-id]),[role=article]:has(video),[role=article]:has([data-video-id])');"
                 + "let style=document.getElementById('focus-style');if(!style){style=document.createElement('style');style.id='focus-style';(document.head||document.documentElement).appendChild(style)}"
                 + "style.textContent=css.join(',')+'{display:none!important}';"
-                + "if(first)window.addEventListener('scroll',function(){let y=window.scrollY,delta=y-sentY;if(locked){if(delta>0){window.scrollTo(0,sentY);if(native)native.onScrollLimitAttempt()}else{sentY=y}return}if(delta>0&&native&&native.onScroll(delta,Math.max(1,window.innerHeight))){locked=true;window.scrollTo(0,sentY);return}sentY=y}, {passive:true});"
+                + "if(first)window.addEventListener('scroll',function(){"
+                + "const y=window.scrollY,delta=y-sentY;"
+                + "if(delta>0&&native&&native.onScroll(delta,Math.max(1,window.innerHeight))){"
+                + "window.scrollTo(0,sentY);return}sentY=y"
+                + "}, {passive:true});"
                 + "if(first){let touchX=0,touchY=0;const videoFeed=()=>{if(!videoSite)return false;if(document.fullscreenElement&&document.fullscreenElement.tagName==='VIDEO')return true;if(/^\\/(reel|reels|watch|videos)(\\/|$)/i.test(location.pathname)||/^\\/i\\/videos(\\/|$)/i.test(location.pathname))return true;for(const v of document.querySelectorAll('video')){const r=v.getBoundingClientRect();if(r.width>=innerWidth*.75&&r.height>=innerHeight*.65&&r.bottom>0&&r.top<innerHeight)return true}return false};document.addEventListener('touchstart',e=>{if(e.touches.length){touchX=e.touches[0].clientX;touchY=e.touches[0].clientY}},{capture:true,passive:true});document.addEventListener('touchmove',e=>{if(!window.__focusVideoScrollEnabled||!videoFeed()||!e.cancelable||!e.touches.length)return;const dx=e.touches[0].clientX-touchX,dy=e.touches[0].clientY-touchY;if(Math.abs(dy)>Math.abs(dx))e.preventDefault()},{capture:true,passive:false});document.addEventListener('wheel',e=>{if(window.__focusVideoScrollEnabled&&videoFeed()&&Math.abs(e.deltaY)>Math.abs(e.deltaX))e.preventDefault()},{capture:true,passive:false})}"
                 + "})();";
         webView.evaluateJavascript(script, null);
@@ -108,10 +111,6 @@ final class SocialBrowser {
     private final class ScrollBridge {
         @JavascriptInterface public boolean onScroll(double delta, double viewport) {
             return scrollCallbacks.onScroll(delta, viewport);
-        }
-
-        @JavascriptInterface public void onScrollLimitAttempt() {
-            scrollCallbacks.onScrollLimitAttempt();
         }
     }
 }

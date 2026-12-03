@@ -21,9 +21,9 @@ final class UsageManager {
     private long screensUsed;
     private int dailyMinutes;
     private int dailyScreens;
+    private boolean screenLimitEnabled;
     private long foregroundStarted;
     private volatile boolean timeLocked;
-    private volatile boolean screensLocked;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -49,7 +49,7 @@ final class UsageManager {
         refreshDailyState();
     }
 
-    void refreshDailyState() {
+    synchronized void refreshDailyState() {
         String today = LocalDate.now().toString();
         if (!today.equals(preferences.getString("date", ""))) {
             preferences.edit().putString("date", today).putLong("used", 0).putLong("screens", 0).apply();
@@ -58,8 +58,8 @@ final class UsageManager {
         screensUsed = preferences.getLong("screens", 0);
         dailyMinutes = preferences.getInt("dailyMinutes", 30);
         dailyScreens = preferences.getInt("dailyScreens", 25);
+        screenLimitEnabled = preferences.getBoolean("screenLimitEnabled", true);
         timeLocked = usedMillis >= dailyMinutes * 60_000L;
-        screensLocked = screensUsed >= dailyScreens * 1000L;
     }
 
     private void resetDailyUsage() {
@@ -94,34 +94,45 @@ final class UsageManager {
     }
 
     synchronized boolean recordScroll(double delta, double viewport) {
-        if (screensLocked || timeLocked) return true;
-        screensUsed += Math.max(0, (long) Math.floor(delta / Math.max(1, viewport) * 1000));
-        screensLocked = screensUsed >= dailyScreens * 1000L;
-        long savedScreens = screensUsed;
-        handler.post(() -> {
-            preferences.edit().putLong("screens", savedScreens).apply();
-            listener.onUsageChanged();
-        });
-        return screensLocked;
+        if (timeLocked) return true;
+        if (!screenLimitEnabled) return false;
+        long remaining = dailyScreens * 1000L - screensUsed;
+        if (remaining <= 0) return true;
+        long scrolled = Math.max(0, (long) Math.floor(delta / Math.max(1, viewport) * 1000));
+        if (scrolled == 0) return false;
+        screensUsed += Math.min(remaining, scrolled);
+        preferences.edit().putLong("screens", screensUsed).apply();
+        handler.post(listener::onUsageChanged);
+        return scrolled >= remaining;
     }
 
-    synchronized void adjustLimit(boolean screens, int amount) {
-        if (screens) {
-            dailyScreens = Math.max(1, Math.min(200, dailyScreens + amount));
-            preferences.edit().putInt("dailyScreens", dailyScreens).apply();
-        } else {
-            dailyMinutes = Math.max(1, Math.min(240, dailyMinutes + amount));
-            preferences.edit().putInt("dailyMinutes", dailyMinutes).apply();
-        }
-        timeLocked = usedMillis >= dailyMinutes * 60_000L;
-        screensLocked = screensUsed >= dailyScreens * 1000L;
+    synchronized void setScreenLimitEnabled(boolean enabled) {
+        screenLimitEnabled = enabled;
+        preferences.edit().putBoolean("screenLimitEnabled", enabled).apply();
         listener.onUsageChanged();
+    }
+
+    synchronized void setDailyScreens(int screens) {
+        dailyScreens = Math.max(1, screens);
+        preferences.edit().putInt("dailyScreens", dailyScreens).apply();
+        listener.onUsageChanged();
+    }
+
+    synchronized int adjustDailyMinutes(int amount) {
+        dailyMinutes = Math.max(1, Math.min(240, dailyMinutes + amount));
+        preferences.edit().putInt("dailyMinutes", dailyMinutes).apply();
+        timeLocked = usedMillis >= dailyMinutes * 60_000L;
+        listener.onUsageChanged();
+        return dailyMinutes;
     }
 
     synchronized int getDailyMinutes() { return dailyMinutes; }
     synchronized int getDailyScreens() { return dailyScreens; }
+    synchronized boolean isScreenLimitEnabled() { return screenLimitEnabled; }
     boolean isTimeLocked() { return timeLocked; }
-    boolean isScreensLocked() { return screensLocked; }
+    synchronized boolean isScreensLocked() {
+        return screenLimitEnabled && screensUsed >= dailyScreens * 1000L;
+    }
 
     long getTimeLeft(long elapsed) {
         return Math.max(0, dailyMinutes * 60_000L - usedMillis - elapsed);

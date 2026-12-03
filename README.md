@@ -36,6 +36,14 @@ Set `ANDROID_BUILD_IMAGE` to the name or ID of a suitable image that is already 
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+To install the existing APK and relaunch Social Focus inside the running emulator, run:
+
+```sh
+./scripts/reinstall-social-focus.sh
+```
+
+The script defaults to `social-focus-emulator`. Pass a container name as the first argument to choose a different target. The reinstall preserves app data and daily usage.
+
 To rebuild the APK and install it by restarting the running Android 17 emulator, run:
 
 ```sh

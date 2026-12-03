@@ -2,14 +2,18 @@ package com.socialwrapper.focus;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -28,8 +32,10 @@ public final class MainActivity extends Activity {
     private SocialBrowser browser;
     private WebView webView;
     private LinearLayout root;
+    private LinearLayout header;
     private TextView remaining;
     private ScrollView settingsPanel;
+    private int headerScrollAnchor;
     private boolean settingsOpen;
     private boolean scrollNoticeVisible;
 
@@ -50,13 +56,10 @@ public final class MainActivity extends Activity {
         });
         usage.initialize(getIntent().getBooleanExtra("resetDailyUsage", false));
         buildInterface();
-        browser = new SocialBrowser(this, webView, preferences, new SocialBrowser.ScrollCallbacks() {
-            @Override public boolean onScroll(double delta, double viewport) {
-                return usage.recordScroll(delta, viewport);
-            }
-            @Override public void onScrollLimitAttempt() {
-                handler.post(MainActivity.this::showScrollLimitNotice);
-            }
+        browser = new SocialBrowser(this, webView, preferences, (delta, viewport) -> {
+            boolean blocked = usage.recordScroll(delta, viewport);
+            if (blocked && usage.isScreensLocked()) handler.post(this::showScrollLimitNotice);
+            return blocked;
         });
         setContentView(root);
         if (usage.isTimeLocked()) showTimeLock(); else browser.loadSite(0);
@@ -67,8 +70,19 @@ public final class MainActivity extends Activity {
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(16, 17, 26));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            root.setOnApplyWindowInsetsListener((view, windowInsets) -> {
+                int types = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout();
+                if (settingsOpen) types |= WindowInsets.Type.ime();
+                Insets insets = windowInsets.getInsets(types);
+                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
+                return new WindowInsets.Builder(windowInsets)
+                        .setInsets(types, Insets.NONE)
+                        .build();
+            });
+        }
 
-        LinearLayout header = new LinearLayout(this);
+        header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(6), dp(12), dp(6));
         Button menuButton = button("☰");
@@ -84,7 +98,34 @@ public final class MainActivity extends Activity {
         root.addView(header);
 
         webView = new WebView(this);
+        webView.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
+            if (y != oldY) updateHeaderOnScroll(y);
+        });
         root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private void updateHeaderOnScroll(int y) {
+        int threshold = dp(16);
+        if (y <= 0 || settingsOpen || scrollNoticeVisible || usage.isTimeLocked()) {
+            showHeader();
+        } else if (header.getVisibility() == View.VISIBLE) {
+            headerScrollAnchor = Math.min(headerScrollAnchor, y);
+            if (y - headerScrollAnchor >= threshold) {
+                header.setVisibility(View.GONE);
+                headerScrollAnchor = y;
+            }
+        } else if (!webView.canScrollVertically(1)) {
+            // Expanding the WebView can move its scroll position back to the end of the page.
+            headerScrollAnchor = y;
+        } else {
+            headerScrollAnchor = Math.max(headerScrollAnchor, y);
+            if (headerScrollAnchor - y >= threshold) showHeader();
+        }
+    }
+
+    private void showHeader() {
+        header.setVisibility(View.VISIBLE);
+        headerScrollAnchor = Math.max(0, webView.getScrollY());
     }
 
     private void showMenu(View anchor) {
@@ -152,6 +193,7 @@ public final class MainActivity extends Activity {
     private void loadSite(int site) {
         boolean wasSettingsOpen = settingsOpen;
         closeSettings(false);
+        showHeader();
         webView.setVisibility(View.VISIBLE);
         if (usage.isTimeLocked()) {
             showTimeLock();
@@ -163,24 +205,27 @@ public final class MainActivity extends Activity {
 
     private void openSettings() {
         settingsOpen = true;
+        showHeader();
         webView.setVisibility(View.GONE);
         usage.pauseForSettings();
-        settingsPanel = SettingsPanel.create(this, preferences,
-                usage.getDailyScreens(), usage.getDailyMinutes(), new SettingsPanel.Listener() {
-                    @Override public void onLimitChanged(boolean screens, int amount) {
-                        usage.adjustLimit(screens, amount);
-                    }
-                    @Override public void onFilterChanged() { browser.injectFilters(); }
-                    @Override public void onClose() { closeSettings(true); }
-                });
+        settingsPanel = SettingsPanel.create(this, preferences, usage, new SettingsPanel.Listener() {
+            @Override public void onFilterChanged() { browser.injectFilters(); }
+            @Override public void onClose() { closeSettings(true); }
+        });
         root.addView(settingsPanel, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.requestApplyInsets();
     }
 
     private void closeSettings(boolean resumeTimer) {
         if (!settingsOpen) return;
         settingsOpen = false;
-        if (settingsPanel != null) root.removeView(settingsPanel);
+        if (settingsPanel != null) {
+            getSystemService(InputMethodManager.class)
+                    .hideSoftInputFromWindow(settingsPanel.getWindowToken(), 0);
+            root.removeView(settingsPanel);
+        }
         settingsPanel = null;
+        root.requestApplyInsets();
         if (webView != null) webView.setVisibility(View.VISIBLE);
         if (resumeTimer && !usage.isTimeLocked()) usage.resumeAfterSettings();
         else if (resumeTimer && usage.isTimeLocked()) showTimeLock();
@@ -188,11 +233,14 @@ public final class MainActivity extends Activity {
     }
 
     private void showTimeLock() {
+        showHeader();
         webView.loadDataWithBaseURL(null, lockHtml("Daily browsing time reached"), "text/html", "UTF-8", null);
     }
 
     private void showScrollLimitNotice() {
+        if (!usage.isScreensLocked()) return;
         scrollNoticeVisible = true;
+        showHeader();
         updateCounters();
         handler.removeCallbacks(hideScrollNotice);
         handler.postDelayed(hideScrollNotice, 3500);
@@ -205,14 +253,21 @@ public final class MainActivity extends Activity {
 
     private void updateCounters() {
         if (remaining == null || usage == null) return;
+        if (scrollNoticeVisible && !usage.isScreensLocked()) {
+            scrollNoticeVisible = false;
+            handler.removeCallbacks(hideScrollNotice);
+        }
         long elapsed = usage.getElapsedForegroundMillis();
         long left = usage.getTimeLeft(elapsed);
         long screensLeft = usage.getScreensLeft();
+        String timeLeft = String.format(Locale.getDefault(), "%02d:%02d left",
+                left / 60_000, (left / 1000) % 60);
         String status = scrollNoticeVisible
                 ? String.format(Locale.getDefault(), "%02d:%02d · %d screens · LIMIT REACHED",
                         left / 60_000, (left / 1000) % 60, screensLeft)
-                : String.format(Locale.getDefault(), "%02d:%02d left · %d screens left",
-                        left / 60_000, (left / 1000) % 60, screensLeft);
+                : usage.isScreenLimitEnabled()
+                        ? String.format(Locale.getDefault(), "%s · %d screens left", timeLeft, screensLeft)
+                        : timeLeft + " · screen limit off";
         remaining.setText(status);
         remaining.setTextColor(scrollNoticeVisible ? Color.rgb(255, 190, 96) : Color.rgb(204, 201, 255));
     }
@@ -231,7 +286,10 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (settingsOpen) closeSettings(true);
-        else if (browser != null && browser.canGoBack()) browser.goBack();
+        else if (browser != null && browser.canGoBack()) {
+            showHeader();
+            browser.goBack();
+        }
         else super.onBackPressed();
     }
 
