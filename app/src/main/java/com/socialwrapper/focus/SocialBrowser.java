@@ -3,6 +3,7 @@ package com.socialwrapper.focus;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.webkit.CookieManager;
@@ -15,20 +16,31 @@ import android.webkit.WebViewClient;
 
 final class SocialBrowser {
     interface ScrollCallbacks {
-        boolean onScroll(double delta, double viewport);
+        double onScroll(double delta, double viewport);
+    }
+
+    interface PageListener {
+        void onXPageChanged(boolean isXPage);
+        void onPageBackgroundChanged(int color);
     }
 
     private final Activity activity;
     private final WebView webView;
     private final SocialPreferences preferences;
     private final ScrollCallbacks scrollCallbacks;
+    private final Runnable onScrollLimitAttempt;
+    private final PageListener pageListener;
+    private boolean scrollLocked;
 
     SocialBrowser(Activity activity, WebView webView, SocialPreferences preferences,
-                  ScrollCallbacks scrollCallbacks) {
+                  ScrollCallbacks scrollCallbacks, Runnable onScrollLimitAttempt,
+                  PageListener pageListener) {
         this.activity = activity;
         this.webView = webView;
         this.preferences = preferences;
         this.scrollCallbacks = scrollCallbacks;
+        this.onScrollLimitAttempt = onScrollLimitAttempt;
+        this.pageListener = pageListener;
         configure();
     }
 
@@ -67,50 +79,256 @@ final class SocialBrowser {
                 }
             }
 
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                injectVideoPlaybackGuard();
+                pageListener.onXPageChanged(isXHost(Uri.parse(url).getHost()));
+                syncPageBackground();
+            }
+
             @Override public void onPageFinished(WebView view, String url) {
                 injectFilters();
+                syncPageBackground();
             }
         });
     }
 
     private boolean isSocialHost(String host) {
-        return host.equals("x.com") || host.endsWith(".x.com") || host.equals("twitter.com") || host.endsWith(".twitter.com")
+        return isXHost(host)
                 || host.equals("facebook.com") || host.endsWith(".facebook.com") || host.equals("fb.com") || host.endsWith(".fb.com")
                 || host.equals("instagram.com") || host.endsWith(".instagram.com");
+    }
+
+    private boolean isXHost(String host) {
+        return host != null && (host.equals("x.com") || host.endsWith(".x.com")
+                || host.equals("twitter.com") || host.endsWith(".twitter.com"));
     }
 
     void loadSite(int site) {
         webView.loadUrl(SocialPreferences.URLS[site]);
     }
 
+    void syncPageBackground() {
+        String url = webView.getUrl();
+        if (url == null) return;
+        webView.evaluateJavascript(PAGE_BACKGROUND_SCRIPT, value -> {
+            if (!url.equals(webView.getUrl()) || value == null || value.equals("null")) return;
+            try {
+                int rgb = Integer.parseInt(value);
+                if (rgb >= 0 && rgb <= 0xFFFFFF) {
+                    pageListener.onPageBackgroundChanged(Color.BLACK | rgb);
+                }
+            } catch (NumberFormatException ignored) {
+                // Keep the current backdrop if the page could not report a color.
+            }
+        });
+    }
+
+    private static final String PAGE_BACKGROUND_SCRIPT = """
+            (() => {
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 1;
+                const context = canvas.getContext('2d');
+                if (!context) return null;
+                context.fillStyle = '#fff';
+                context.fillRect(0, 0, 1, 1);
+                for (const element of [document.documentElement, document.body]) {
+                    if (!element) continue;
+                    context.fillStyle = getComputedStyle(element).backgroundColor;
+                    context.fillRect(0, 0, 1, 1);
+                }
+                const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+                return (red << 16) | (green << 8) | blue;
+            })()
+            """;
+
     void injectFilters() {
         String script = "(function(){"
                 + "const first=!window.__focusInstalled;window.__focusInstalled=true;"
-                + "const native=window.FocusBridge;let sentY=window.scrollY;"
                 + "const pref=" + preferences.filterSettingsJson() + ";"
                 + "window.__focusVideoScrollEnabled=pref.blockVideoScroll;"
-                + "const host=location.hostname,videoSite=host==='x.com'||host.endsWith('.x.com')||host==='twitter.com'||host.endsWith('.twitter.com')||host==='facebook.com'||host.endsWith('.facebook.com')||host==='fb.com'||host.endsWith('.fb.com');"
+                + VIDEO_SITE_SCRIPT
+                + "const hideVideos=videoSite&&pref.videos;"
                 + "const css=[];if(pref.search)css.push('[data-testid*=\"AppTabBar_Explore_Link\"],a[href*=\"/explore\"],a[href*=\"/search\"],form[role=search]');"
                 + "if(pref.trends)css.push('[data-testid=\"sidebarColumn\"], [aria-label*=\"Timeline: Explore\"]');"
-                + "if(pref.videos&&videoSite)css.push('a[href*=\"/reel/\"],a[href*=\"/reels/\"],a[href*=\"/i/videos\"],a[href*=\"/videos/\"],a[href*=\"/watch\"],article:has(video),article:has([data-video-id]),[role=article]:has(video),[role=article]:has([data-video-id])');"
+                + "if(hideVideos)css.push('video,a[href*=\"/reel/\"],a[href*=\"/reels/\"],a[href*=\"/i/videos\"],a[href*=\"/videos/\"],a[href*=\"/watch\"],article:has(video),article:has([data-video-id]),[role=article]:has(video),[role=article]:has([data-video-id])');"
                 + "let style=document.getElementById('focus-style');if(!style){style=document.createElement('style');style.id='focus-style';(document.head||document.documentElement).appendChild(style)}"
-                + "style.textContent=css.join(',')+'{display:none!important}';"
-                + "if(first)window.addEventListener('scroll',function(){"
-                + "const y=window.scrollY,delta=y-sentY;"
-                + "if(delta>0&&native&&native.onScroll(delta,Math.max(1,window.innerHeight))){"
-                + "window.scrollTo(0,sentY);return}sentY=y"
-                + "}, {passive:true});"
-                + "if(first){let touchX=0,touchY=0;const videoFeed=()=>{if(!videoSite)return false;if(document.fullscreenElement&&document.fullscreenElement.tagName==='VIDEO')return true;if(/^\\/(reel|reels|watch|videos)(\\/|$)/i.test(location.pathname)||/^\\/i\\/videos(\\/|$)/i.test(location.pathname))return true;for(const v of document.querySelectorAll('video')){const r=v.getBoundingClientRect();if(r.width>=innerWidth*.75&&r.height>=innerHeight*.65&&r.bottom>0&&r.top<innerHeight)return true}return false};document.addEventListener('touchstart',e=>{if(e.touches.length){touchX=e.touches[0].clientX;touchY=e.touches[0].clientY}},{capture:true,passive:true});document.addEventListener('touchmove',e=>{if(!window.__focusVideoScrollEnabled||!videoFeed()||!e.cancelable||!e.touches.length)return;const dx=e.touches[0].clientX-touchX,dy=e.touches[0].clientY-touchY;if(Math.abs(dy)>Math.abs(dx))e.preventDefault()},{capture:true,passive:false});document.addEventListener('wheel',e=>{if(window.__focusVideoScrollEnabled&&videoFeed()&&Math.abs(e.deltaY)>Math.abs(e.deltaX))e.preventDefault()},{capture:true,passive:false})}"
+                + "const rules=(css.length?css.join(',')+'{display:none!important}':'')"
+                + "+'html[data-focus-scroll-locked]{overflow-y:hidden!important;overscroll-behavior-y:none!important}';"
+                + "if(style.textContent!==rules)style.textContent=rules;"
+                + VIDEO_PLAYBACK_SCRIPT
+                + "if(first){" + SCROLL_SCRIPT + "}"
+                + "window.__focusSetScrollLocked(" + scrollLocked + ");"
                 + "})();";
         webView.evaluateJavascript(script, null);
     }
+
+    private void injectVideoPlaybackGuard() {
+        String script = "(function(){" + VIDEO_SITE_SCRIPT
+                + "const hideVideos=videoSite&&" + preferences.getBoolean("hideVideos", true) + ";"
+                + VIDEO_PLAYBACK_SCRIPT + "})();";
+        webView.evaluateJavascript(script, null);
+    }
+
+    private static final String VIDEO_SITE_SCRIPT = """
+            const videoSite = /(^|\\.)(x\\.com|twitter\\.com|facebook\\.com|fb\\.com)$/.test(location.hostname);
+            """;
+
+    private static final String VIDEO_PLAYBACK_SCRIPT = """
+            const wasHidingVideos = window.__focusHideVideos === true;
+            window.__focusHideVideos = hideVideos;
+            if (hideVideos && !window.__focusVideoPlaybackGuardInstalled) {
+                window.__focusVideoPlaybackGuardInstalled = true;
+                document.addEventListener('play', event => {
+                    if (window.__focusHideVideos && event.target instanceof HTMLVideoElement
+                            && !event.target.paused) event.target.pause();
+                }, true);
+            }
+            if (hideVideos && !wasHidingVideos) {
+                for (const video of document.querySelectorAll('video')) {
+                    if (!video.paused || video.autoplay) video.pause();
+                }
+            }
+            """;
+
+    void setScrollLocked(boolean locked) {
+        if (scrollLocked == locked) return;
+        scrollLocked = locked;
+        webView.evaluateJavascript(
+                "window.__focusSetScrollLocked && window.__focusSetScrollLocked(" + locked + ")", null);
+    }
+
+    private static final String SCROLL_SCRIPT = """
+            const bridge = window.FocusBridge;
+            const root = document.documentElement;
+            let locked = false;
+            let lastY = window.scrollY;
+            window.__focusSetScrollLocked = enabled => {
+                if (enabled === locked) return;
+                locked = enabled;
+                lastY = window.scrollY;
+                root.toggleAttribute('data-focus-scroll-locked', enabled);
+            };
+            window.addEventListener('scroll', () => {
+                const y = window.scrollY;
+                const delta = y - lastY;
+                lastY = y;
+                if (!locked && delta > 0 && bridge) {
+                    const allowed = bridge.onScroll(delta, window.innerHeight);
+                    if (allowed < 0) return;
+                    window.__focusSetScrollLocked(true);
+                    if (allowed < delta) window.scrollBy({top: allowed - delta, behavior: 'instant'});
+                    bridge.onScrollLimitAttempt();
+                }
+            }, {passive: true});
+
+            function isVideoFeed() {
+                if (!videoSite || !window.__focusVideoScrollEnabled) return false;
+                if (document.fullscreenElement?.tagName === 'VIDEO') return true;
+                if (/^\\/(reel|reels|watch|videos)(\\/|$)/i.test(location.pathname)
+                        || /^\\/i\\/videos(\\/|$)/i.test(location.pathname)) return true;
+                for (const video of document.querySelectorAll('video')) {
+                    const rect = video.getBoundingClientRect();
+                    if (rect.width >= innerWidth * .75 && rect.height >= innerHeight * .65
+                            && rect.bottom > 0 && rect.top < innerHeight) return true;
+                }
+                return false;
+            }
+
+            function isInsideScroller(target) {
+                for (let node = target; node && node !== root; node = node.parentElement) {
+                    if (node !== document.scrollingElement && node.scrollHeight > node.clientHeight
+                            && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowY)) return true;
+                }
+                return false;
+            }
+
+            function scrollUp(distance) {
+                if (window.scrollY > 0) window.scrollBy({top: -distance, behavior: 'instant'});
+            }
+
+            let touchStart;
+            let lastTouchY;
+            let vertical;
+            let blockedVideo;
+            let nestedScroller;
+            let notified;
+            document.addEventListener('touchstart', event => {
+                touchStart = event.touches.length === 1 ? event.touches[0] : null;
+                if (!touchStart) return;
+                lastTouchY = touchStart.clientY;
+                vertical = undefined;
+                blockedVideo = false;
+                nestedScroller = undefined;
+                notified = false;
+            }, {capture: true, passive: true});
+            document.addEventListener('touchmove', event => {
+                if (!touchStart || event.touches.length !== 1) return;
+                const {clientX, clientY} = event.touches[0];
+                const distance = clientY - lastTouchY;
+                lastTouchY = clientY;
+                if (vertical === undefined) {
+                    const dx = Math.abs(clientX - touchStart.clientX);
+                    const dy = Math.abs(clientY - touchStart.clientY);
+                    if (Math.max(dx, dy) < 6) return;
+                    vertical = dy > dx;
+                    if (vertical) blockedVideo = isVideoFeed();
+                }
+                if (!vertical || !event.cancelable) return;
+                if (blockedVideo) {
+                    event.preventDefault();
+                    return;
+                }
+                if (!locked) return;
+                if (nestedScroller === undefined) nestedScroller = isInsideScroller(event.target);
+                if (nestedScroller) return;
+                event.preventDefault();
+                // The locked viewport can only move upward, even if a drag changes direction.
+                if (distance > 0) scrollUp(distance);
+                if (distance < 0 && !notified && bridge) {
+                    notified = true;
+                    bridge.onScrollLimitAttempt();
+                }
+            }, {capture: true, passive: false});
+            document.addEventListener('wheel', event => {
+                if (!event.cancelable || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+                if (isVideoFeed()) {
+                    event.preventDefault();
+                    return;
+                }
+                if (!locked || isInsideScroller(event.target)) return;
+                event.preventDefault();
+                if (event.deltaY < 0) {
+                    const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
+                    scrollUp(-event.deltaY * step);
+                } else if (bridge) {
+                    bridge.onScrollLimitAttempt();
+                }
+            }, {capture: true, passive: false});
+            document.addEventListener('keydown', event => {
+                if (!locked || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+                const target = event.target;
+                if (target?.isContentEditable || target?.closest?.('input, textarea, select, [role="textbox"]')
+                        || isInsideScroller(target)) return;
+                let distance;
+                if (event.key === 'ArrowUp') distance = 40;
+                else if (event.key === 'PageUp') distance = innerHeight;
+                else if (event.key === 'Home') distance = window.scrollY;
+                else return;
+                event.preventDefault();
+                scrollUp(distance);
+            });
+            """;
 
     boolean canGoBack() { return webView.canGoBack(); }
     void goBack() { webView.goBack(); }
 
     private final class ScrollBridge {
-        @JavascriptInterface public boolean onScroll(double delta, double viewport) {
+        @JavascriptInterface public double onScroll(double delta, double viewport) {
             return scrollCallbacks.onScroll(delta, viewport);
+        }
+
+        @JavascriptInterface public void onScrollLimitAttempt() {
+            onScrollLimitAttempt.run();
         }
     }
 }

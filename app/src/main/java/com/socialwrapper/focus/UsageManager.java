@@ -14,16 +14,20 @@ final class UsageManager {
     }
 
     private static final String PREFS = "social_focus";
+    private static final long SCROLL_SAVE_DELAY_MS = 250;
     private final SharedPreferences preferences;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Listener listener;
     private long usedMillis;
     private long screensUsed;
+    private boolean scrollUsageDirty;
     private int dailyMinutes;
     private int dailyScreens;
     private boolean screenLimitEnabled;
     private long foregroundStarted;
     private volatile boolean timeLocked;
+
+    private final Runnable updateScrollUsage = this::saveAndReportScrollUsage;
 
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
@@ -50,6 +54,7 @@ final class UsageManager {
     }
 
     synchronized void refreshDailyState() {
+        saveScrollUsage();
         String today = LocalDate.now().toString();
         if (!today.equals(preferences.getString("date", ""))) {
             preferences.edit().putString("date", today).putLong("used", 0).putLong("screens", 0).apply();
@@ -93,17 +98,37 @@ final class UsageManager {
         handler.post(ticker);
     }
 
-    synchronized boolean recordScroll(double delta, double viewport) {
-        if (timeLocked) return true;
-        if (!screenLimitEnabled) return false;
+    // Return the allowed distance when locking, or -1 to continue scrolling.
+    synchronized double recordScroll(double delta, double viewport) {
+        if (timeLocked) return 0;
+        if (!screenLimitEnabled) return -1;
         long remaining = dailyScreens * 1000L - screensUsed;
-        if (remaining <= 0) return true;
-        long scrolled = Math.max(0, (long) Math.floor(delta / Math.max(1, viewport) * 1000));
-        if (scrolled == 0) return false;
+        if (remaining <= 0) return 0;
+        double height = Math.max(1, viewport);
+        long scrolled = Math.max(0, (long) Math.floor(delta / height * 1000));
+        if (scrolled == 0) return -1;
         screensUsed += Math.min(remaining, scrolled);
+        boolean reachedLimit = scrolled >= remaining;
+        if (reachedLimit) {
+            handler.removeCallbacks(updateScrollUsage);
+            handler.post(updateScrollUsage);
+        } else if (!scrollUsageDirty) {
+            handler.postDelayed(updateScrollUsage, SCROLL_SAVE_DELAY_MS);
+        }
+        scrollUsageDirty = true;
+        return reachedLimit ? remaining * height / 1000 : -1;
+    }
+
+    private synchronized void saveScrollUsage() {
+        if (!scrollUsageDirty) return;
+        handler.removeCallbacks(updateScrollUsage);
         preferences.edit().putLong("screens", screensUsed).apply();
-        handler.post(listener::onUsageChanged);
-        return scrolled >= remaining;
+        scrollUsageDirty = false;
+    }
+
+    private void saveAndReportScrollUsage() {
+        saveScrollUsage();
+        listener.onUsageChanged();
     }
 
     synchronized void setScreenLimitEnabled(boolean enabled) {
@@ -151,6 +176,7 @@ final class UsageManager {
     }
 
     private void persistUsage() {
+        saveScrollUsage();
         if (foregroundStarted > 0) usedMillis += Math.max(0, System.currentTimeMillis() - foregroundStarted);
         foregroundStarted = 0;
         preferences.edit().putLong("used", usedMillis).apply();
