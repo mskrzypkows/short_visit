@@ -38,6 +38,19 @@ Set `ANDROID_BUILD_IMAGE` to the name or ID of a suitable image that is already 
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
+### Install the release on a phone
+
+Run `./scripts/build-social-focus.sh` with the cached builder and volumes described below.
+The script builds both variants and verifies the release signature. Copy
+`app/build/outputs/apk/release/app-release.apk` to the phone and open it to install.
+The minimum supported version is Android 6.0.
+
+The script creates a dedicated release key on the first build. Back up the
+`short-visit-release` directory in the `social-focus-android-home` volume securely.
+Android requires the same signing key for future updates. The debug build uses the
+same package name with a different key, so switching from debug to release requires
+uninstalling the debug app, which erases its local data.
+
 ## Capture WebView test snapshots
 
 The `assembleDebug` APK includes snapshot capture under the usual **Short Visit** app name and
@@ -96,8 +109,6 @@ To build both debug and release APKs and install the debug APK on the Android 17
 ```sh
 ./scripts/rebuild-social-focus.sh
 ```
-
-The unsigned release APK is written to `app/build/outputs/apk/release/app-release-unsigned.apk`.
 
 The script uses `localhost/social-focus-android-builder:local` by default; override it with `ANDROID_BUILD_IMAGE` if needed. It defaults to the `social-focus-emulator` container. Pass a different container name as the first argument if needed. It resets daily usage when it launches the app.
 

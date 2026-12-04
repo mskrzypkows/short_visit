@@ -6,6 +6,19 @@ android {
     namespace 'com.socialwrapper.focus'
     compileSdk 35
 
+    def signingDir = providers.gradleProperty('shortVisitSigningDir').orNull
+    if (signingDir) {
+        signingConfigs {
+            release {
+                storeFile = new File(signingDir, 'release.p12')
+                storePassword = new File(signingDir, 'password').text.trim()
+                keyAlias = 'short-visit'
+                keyPassword = storePassword
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.release
+    }
+
     defaultConfig {
         applicationId 'com.socialwrapper.focus'
         minSdk 23
