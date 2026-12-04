@@ -21,8 +21,8 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         context.getSharedPreferences("social_focus", 0).edit().clear()
                 .putInt("site", SocialSite.FACEBOOK.id)
                 .putString("date", UsageManager.today()).putLong("used", 30_000)
-                .putLong("screens", 1000).putInt("dailyScreens", 2)
-                .putBoolean("hideSearch", false).commit();
+                .putLong("screens", 1000).putInt("dailyScreens", 2).putInt("dailyMinutes", 30)
+                .putBoolean("hideTrends", true).putBoolean("hideSearch", false).commit();
         for (SocialSite site : SocialSite.values()) {
             context.getSharedPreferences("social_focus_" + site.id, 0).edit().clear().commit();
         }
@@ -39,6 +39,23 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         usage.selectSite(settings);
     }
 
+    public void testFreshServiceDefaults() {
+        context.getSharedPreferences("social_focus", 0).edit().clear().commit();
+        for (SocialSite site : SocialSite.values()) settings.forSite(site).edit().clear().commit();
+        settings = new SocialPreferences(context);
+        for (SocialSite site : SocialSite.values()) {
+            select(site);
+            assertTrue(usage.isScreenLimitEnabled());
+            assertEquals(50L, usage.getScreensLeft());
+            assertEquals(60, usage.getResetMinutes());
+            assertEquals(25, usage.getDailyMinutes());
+            assertFalse(settings.filterEnabled("hideSearch"));
+            assertFalse(settings.filterEnabled("hideTrends"));
+            assertFalse(settings.filterEnabled("hideVideos"));
+            assertTrue(settings.filterEnabled("blockVideoScroll"));
+        }
+    }
+
     public void testMigrationAndIndependentLimitsSurviveSwitching() {
         assertEquals(SocialSite.FACEBOOK, settings.getSelectedSite());
         assertEquals(60, usage.getResetMinutes());
@@ -52,7 +69,8 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertEquals(2L, usage.getScreensLeft());
         assertEquals(60, usage.getResetMinutes());
         assertEquals(30 * 60_000L, usage.getTimeLeft(0));
-        assertFalse(settings.getBoolean("hideSearch", true));
+        assertFalse(settings.filterEnabled("hideSearch"));
+        assertTrue(settings.filterEnabled("hideTrends"));
         usage.recordScroll(SocialSite.FACEBOOK.id, 200, 100);
         assertEquals(2L, usage.getScreensLeft());
         usage.setScreenLimitEnabled(false);
@@ -64,7 +82,36 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertEquals(2, usage.getScreenLimit());
         assertEquals(25, usage.getDailyMinutes());
         assertEquals(15, usage.getResetMinutes());
-        assertTrue(settings.getBoolean("hideSearch", false));
+        assertTrue(settings.filterEnabled("hideSearch"));
+    }
+
+    public void testResetRestoresOnlySelectedServiceSettings() {
+        settings.setColorScheme(SocialPreferences.ColorScheme.DARK);
+        usage.setScreenLimitEnabled(false);
+        usage.setResetMinutes(15);
+        settings.setBoolean("hideSearch", true);
+        settings.setBoolean("hideVideos", true);
+        settings.setBoolean("blockVideoScroll", false);
+
+        settings.resetServiceSettings();
+        settings = new SocialPreferences(context);
+        usage.selectSite(settings);
+        assertEquals(SocialSite.FACEBOOK, settings.getSelectedSite());
+        assertTrue(usage.isScreenLimitEnabled());
+        assertEquals(50, usage.getScreenLimit());
+        assertEquals(49L, usage.getScreensLeft());
+        assertEquals(60, usage.getResetMinutes());
+        assertEquals(25 * 60_000L - 30_000L, usage.getTimeLeft(0));
+        assertFalse(settings.filterEnabled("hideSearch"));
+        assertFalse(settings.filterEnabled("hideTrends"));
+        assertFalse(settings.filterEnabled("hideVideos"));
+        assertTrue(settings.filterEnabled("blockVideoScroll"));
+        assertEquals(SocialPreferences.ColorScheme.DARK, settings.getColorScheme());
+
+        select(SocialSite.X);
+        assertEquals(2, usage.getScreenLimit());
+        assertEquals(30, usage.getDailyMinutes());
+        assertTrue(settings.filterEnabled("hideTrends"));
     }
 
     public void testExpiredScrollWindowKeepsDailyTime() {

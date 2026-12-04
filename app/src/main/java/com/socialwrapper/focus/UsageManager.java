@@ -63,8 +63,8 @@ final class UsageManager {
         preferences = settings.forSite(site);
         usedMillis = preferences.getLong("used", 0);
         screensUsed = preferences.getLong("screens", 0);
-        dailyMinutes = preferences.getInt("dailyMinutes", 30);
-        screenLimit = preferences.getInt("dailyScreens", 25);
+        dailyMinutes = preferences.getInt("dailyMinutes", 25);
+        screenLimit = preferences.getInt("dailyScreens", 50);
         resetMinutes = preferences.getInt("resetMinutes", 60);
         windowStart = preferences.getLong("windowStart", 0);
         screenLimitEnabled = preferences.getBoolean("screenLimitEnabled", true);

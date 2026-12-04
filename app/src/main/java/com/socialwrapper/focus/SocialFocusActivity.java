@@ -515,6 +515,13 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         settingsPanel = SettingsPanel.create(this, preferences, usage, new SettingsPanel.Listener() {
             @Override public void onColorSchemeChanged() { recreate(); }
             @Override public void onFilterChanged() { browser.injectFilters(); }
+            @Override public void onResetSettings() {
+                preferences.resetServiceSettings();
+                usage.selectSite(preferences);
+                closeSettings(false);
+                openSettings();
+                Toast.makeText(SocialFocusActivity.this, "Default settings restored", Toast.LENGTH_SHORT).show();
+            }
             @Override public void onClose() { closeSettings(true); }
         });
         root.addView(settingsPanel, new LinearLayout.LayoutParams(-1, 0, 1));

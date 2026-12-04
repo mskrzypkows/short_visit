@@ -2,12 +2,14 @@
 
 Short Visit is an Android app that opens X, Facebook, and Instagram in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters. **App color scheme** applies across all services. Choose **Light**, **Dark**, or **Follow system** (the default).
 
+Use **Reset [service] settings** in that service’s settings to restore its default limits and filters.
+
 ## Defaults
 
-- 25 viewport heights of downward feed scrolling per service every hour by default
-- 30 minutes of foreground browsing per service per day
-- Search, Explore, Trends, and recommendations hidden where the site exposes matching page elements
-- Video posts and feeds hidden by default on X and Facebook, with a separate default-on setting to block vertical scrolling in full-screen video feeds
+- 50 screens of downward feed scrolling per service, resetting every hour
+- 25 minutes of foreground browsing per service per day
+- Search, Explore, trends, recommendations, and videos are visible
+- Scrolling in full-screen video feeds is blocked
 
 The scroll counter measures downward movement in viewport heights. Scrolling back up does not add to the counter. Each service’s scroll allowance renews at its chosen interval, starting when that service’s budget is first opened. Browsing time resets at local midnight. Settings and usage are saved on the device.
 

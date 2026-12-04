@@ -30,10 +30,11 @@ final class SocialPreferences {
             SharedPreferences.Editor editor = prefs.edit();
             for (String key : new String[]{"hideSearch", "hideTrends", "hideVideos",
                     "blockVideoScroll", "screenLimitEnabled"}) {
-                editor.putBoolean(key, global.getBoolean(key, true));
+                if (global.contains(key)) editor.putBoolean(key, global.getBoolean(key, false));
             }
-            editor.putInt("dailyMinutes", global.getInt("dailyMinutes", 30));
-            editor.putInt("dailyScreens", global.getInt("dailyScreens", 25));
+            for (String key : new String[]{"dailyMinutes", "dailyScreens"}) {
+                if (global.contains(key)) editor.putInt(key, global.getInt(key, 0));
+            }
             if (site == selectedSite) {
                 editor.putString("date", global.getString("date", ""));
                 editor.putLong("used", global.getLong("used", 0));
@@ -70,8 +71,14 @@ final class SocialPreferences {
         global.edit().putInt("site", site.id).apply();
     }
 
-    boolean getBoolean(String key, boolean defaultValue) {
-        return profile.getBoolean(key, defaultValue);
+    void resetServiceSettings() {
+        profile.edit().remove("dailyMinutes").remove("dailyScreens").remove("resetMinutes")
+                .remove("screenLimitEnabled").remove("hideSearch").remove("hideTrends")
+                .remove("hideVideos").remove("blockVideoScroll").apply();
+    }
+
+    boolean filterEnabled(String key) {
+        return profile.getBoolean(key, "blockVideoScroll".equals(key));
     }
 
     void setBoolean(String key, boolean value) {
@@ -79,9 +86,9 @@ final class SocialPreferences {
     }
 
     String filterSettingsJson() {
-        return "{search:" + getBoolean("hideSearch", true)
-                + ",trends:" + getBoolean("hideTrends", true)
-                + ",videos:" + getBoolean("hideVideos", true)
-                + ",blockVideoScroll:" + getBoolean("blockVideoScroll", true) + "}";
+        return "{search:" + filterEnabled("hideSearch")
+                + ",trends:" + filterEnabled("hideTrends")
+                + ",videos:" + filterEnabled("hideVideos")
+                + ",blockVideoScroll:" + filterEnabled("blockVideoScroll") + "}";
     }
 }

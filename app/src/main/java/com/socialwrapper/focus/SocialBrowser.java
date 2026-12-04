@@ -212,7 +212,7 @@ final class SocialBrowser {
 
     private void injectVideoPlaybackGuard() {
         String script = "(function(){" + VIDEO_SITE_SCRIPT
-                + "const hideVideos=videoSite&&" + preferences.getBoolean("hideVideos", true) + ";"
+                + "const hideVideos=videoSite&&" + preferences.filterEnabled("hideVideos") + ";"
                 + VIDEO_PLAYBACK_SCRIPT + "})();";
         webView.evaluateJavascript(script, null);
     }

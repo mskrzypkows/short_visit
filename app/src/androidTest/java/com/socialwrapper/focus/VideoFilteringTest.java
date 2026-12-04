@@ -157,7 +157,6 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         instrumentation.runOnMainSync(() -> {
             preferences = new SocialPreferences(preferencesContext);
             preferences.setSelectedSite(site);
-            preferences.setBoolean("hideVideos", false);
             page = new WebView(context);
             page.layout(0, 0, 400, 800);
             page.getSettings().setBlockNetworkLoads(true);

@@ -1,6 +1,7 @@
 package com.socialwrapper.focus;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.text.Editable;
@@ -21,6 +22,7 @@ final class SettingsPanel {
     interface Listener {
         void onFilterChanged();
         void onColorSchemeChanged();
+        void onResetSettings();
         void onClose();
     }
 
@@ -41,10 +43,21 @@ final class SettingsPanel {
         panel.addView(label(activity, "Minutes per day", 16, true, activity.getColor(R.color.primary_text)));
         panel.addView(minutesStepper(activity, usage));
         panel.addView(label(activity, "Content filters", 22, true, activity.getColor(R.color.primary_text)));
-        addSwitch(activity, panel, preferences, "Hide Search and Explore", "hideSearch", true, listener);
-        addSwitch(activity, panel, preferences, "Hide Trends and recommendations", "hideTrends", true, listener);
-        addSwitch(activity, panel, preferences, "Hide all videos", "hideVideos", true, listener);
-        addSwitch(activity, panel, preferences, "Block scrolling in full-screen video feeds", "blockVideoScroll", true, listener);
+        addSwitch(activity, panel, preferences, "Hide Search and Explore", "hideSearch", listener);
+        addSwitch(activity, panel, preferences, "Hide Trends and recommendations", "hideTrends", listener);
+        addSwitch(activity, panel, preferences, "Hide all videos", "hideVideos", listener);
+        addSwitch(activity, panel, preferences, "Block scrolling in full-screen video feeds", "blockVideoScroll", listener);
+        String service = preferences.getSelectedSite().displayName;
+        Button reset = button(activity, "Reset " + service + " settings");
+        reset.setOnClickListener(v -> new AlertDialog.Builder(activity)
+                .setTitle("Reset " + service + " settings?")
+                .setMessage("Restore the default limits and content filters for " + service + "?")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Reset", (dialog, which) -> {
+                    if (reset.isAttachedToWindow()) listener.onResetSettings();
+                })
+                .show());
+        panel.addView(reset);
         Button done = button(activity, "Back to browsing");
         done.setOnClickListener(v -> listener.onClose());
         panel.addView(done);
@@ -177,8 +190,8 @@ final class SettingsPanel {
     }
 
     private static void addSwitch(Activity activity, LinearLayout panel, SocialPreferences preferences,
-                                  String text, String key, boolean defaultValue, Listener listener) {
-        Switch toggle = toggle(activity, text, preferences.getBoolean(key, defaultValue));
+                                  String text, String key, Listener listener) {
+        Switch toggle = toggle(activity, text, preferences.filterEnabled(key));
         toggle.setOnCheckedChangeListener((button, checked) -> {
             preferences.setBoolean(key, checked);
             listener.onFilterChanged();
