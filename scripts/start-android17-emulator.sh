@@ -29,7 +29,6 @@ if [[ "${ANDROID17_SKIP_BUILD:-0}" != "1" ]]; then
     docker build -f docker/android17-emulator.Dockerfile -t "$image_name" .
 fi
 
-docker volume create social-focus-android17-data >/dev/null
 docker run -d \
     --name "$container_name" \
     --device /dev/kvm \

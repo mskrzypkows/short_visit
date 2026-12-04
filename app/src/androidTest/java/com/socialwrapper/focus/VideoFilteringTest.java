@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class VideoFilteringTest extends InstrumentationTestCase {
     private static final String FACEBOOK_FIXTURE = "social-focus-facebook-1796392037557-b5e6a716.json";
     private static final String X_FIXTURE = "social-focus-x-1796391987297-628f3d23.json";
+    private static final String X_VIEWER_FIXTURE = "social-focus-x-1796400667360-0f22a9d5_full_screen_video.json";
     private static final String PREFERENCES = "video_filter_test";
     private static final String VIDEO_STATE = """
             (() => {
@@ -85,6 +86,61 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         assertEquals("Ordinary posts are still visible", ordinaryPosts, restored.getInt("visibleOrdinaryPosts"));
     }
 
+    public void testXScrollsPastInlineVideoAndBlocksVideoFeed() throws Exception {
+        loadFixture(SocialSite.X, X_FIXTURE);
+        assertEquals("true", evaluate("""
+                const player = document.querySelector('article video');
+                // Reproduce a portrait embed large enough to fill most of the viewport.
+                player.getBoundingClientRect = () => ({
+                    width: innerWidth, height: innerHeight * .8, top: 0, bottom: innerHeight * .8
+                });
+                player.getBoundingClientRect().bottom > 0
+                """));
+        assertVerticalScrollBlocked(false);
+        evaluate("history.pushState(null, '', '/_/status/_/_')");
+        assertVerticalScrollBlocked(false);
+        evaluate("history.pushState(null, '', '/i/videos/123')");
+        assertVerticalScrollBlocked(true);
+        getInstrumentation().runOnMainSync(() -> {
+            preferences.setBoolean("blockVideoScroll", false);
+            browser.injectFilters();
+        });
+        assertVerticalScrollBlocked(false);
+    }
+
+    public void testXPostVideoViewerBlocksVerticalScrolling() throws Exception {
+        loadFixture(SocialSite.X, X_VIEWER_FIXTURE);
+        assertVerticalScrollBlocked(true);
+        getInstrumentation().runOnMainSync(() -> {
+            preferences.setBoolean("blockVideoScroll", false);
+            browser.injectFilters();
+        });
+        assertVerticalScrollBlocked(false);
+    }
+
+    private void assertVerticalScrollBlocked(boolean blocked) throws Exception {
+        JSONObject result = new JSONObject(evaluate("""
+                (() => {
+                    const target = document.querySelector('video');
+                    function touch(type, y) {
+                        const point = new Touch({identifier: 1, target, clientX: 20, clientY: y});
+                        return target.dispatchEvent(new TouchEvent(type, {
+                            bubbles: true, cancelable: true, touches: [point]
+                        }));
+                    }
+                    touch('touchstart', 100);
+                    return {
+                        swipeBlocked: !touch('touchmove', 60),
+                        wheelBlocked: !target.dispatchEvent(new WheelEvent('wheel', {
+                            bubbles: true, cancelable: true, deltaY: 40
+                        }))
+                    };
+                })()
+                """));
+        assertEquals("Vertical swipe cancellation", blocked, result.getBoolean("swipeBlocked"));
+        assertEquals("Vertical wheel cancellation", blocked, result.getBoolean("wheelBlocked"));
+    }
+
     private JSONObject loadFixture(SocialSite site, String fixture) throws Exception {
         Instrumentation instrumentation = getInstrumentation();
         Context context = instrumentation.getTargetContext();
@@ -94,14 +150,15 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
             }
         };
         JSONObject snapshot = readFixture(instrumentation.getContext(), fixture);
-        String url = site.homeUrl;
-        assertEquals("Snapshot must be from the " + site.displayName + " home feed", url,
-                "https://" + snapshot.getString("hostname") + snapshot.getString("route"));
+        String hostname = snapshot.getString("hostname");
+        assertEquals(site, SocialSite.forHost(hostname));
+        String url = "https://" + hostname + snapshot.getString("route");
         String html = snapshot.getString("html");
         instrumentation.runOnMainSync(() -> {
             preferences = new SocialPreferences(preferencesContext);
             preferences.setBoolean("hideVideos", false);
             page = new WebView(context);
+            page.layout(0, 0, 400, 800);
             page.getSettings().setBlockNetworkLoads(true);
             // The test only loads the fixture and never follows an external link.
             browser = new SocialBrowser(new Activity(), page, preferences, (delta, viewport) -> -1,
@@ -114,7 +171,7 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
 
         long deadline = SystemClock.uptimeMillis() + 10_000;
         do {
-            String result = evaluateVideoState();
+            String result = evaluate(VIDEO_STATE);
             if (result != null && !result.equals("null")) {
                 JSONObject state = new JSONObject(result);
                 assertEquals("The filter must run on the original site URL", url, state.getString("url"));
@@ -141,17 +198,17 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
             preferences.setBoolean("hideVideos", enabled);
             browser.injectFilters();
         });
-        return new JSONObject(evaluateVideoState());
+        return new JSONObject(evaluate(VIDEO_STATE));
     }
 
-    private String evaluateVideoState() throws InterruptedException {
+    private String evaluate(String script) throws InterruptedException {
         CountDownLatch finished = new CountDownLatch(1);
         AtomicReference<String> result = new AtomicReference<>();
-        getInstrumentation().runOnMainSync(() -> page.evaluateJavascript(VIDEO_STATE, value -> {
+        getInstrumentation().runOnMainSync(() -> page.evaluateJavascript(script, value -> {
             result.set(value);
             finished.countDown();
         }));
-        assertTrue("WebView did not return video and post visibility", finished.await(5, TimeUnit.SECONDS));
+        assertTrue("WebView did not return a script result", finished.await(5, TimeUnit.SECONDS));
         return result.get();
     }
 

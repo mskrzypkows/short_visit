@@ -89,11 +89,13 @@ To install the existing APK and relaunch Social Focus inside the running emulato
 
 The script defaults to `social-focus-emulator`. Pass a container name as the first argument to choose a different target. The reinstall preserves app data and daily usage.
 
-To rebuild the APK and install it by restarting the running Android 17 emulator, run:
+To build both debug and release APKs and install the debug APK on the Android 17 emulator, run:
 
 ```sh
 ./scripts/rebuild-social-focus.sh
 ```
+
+The unsigned release APK is written to `app/build/outputs/apk/release/app-release-unsigned.apk`.
 
 The script uses `localhost/social-focus-android-builder:local` by default; override it with `ANDROID_BUILD_IMAGE` if needed. It defaults to the `social-focus-emulator` container. Pass a different container name as the first argument if needed. It resets daily usage when it launches the app.
 

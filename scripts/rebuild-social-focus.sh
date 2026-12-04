@@ -28,7 +28,7 @@ if ! docker volume inspect "$android_home_volume" >/dev/null 2>&1; then
 fi
 
 cd "$repo_dir"
-echo 'Building the APK offline...'
+echo 'Building debug and release APKs offline...'
 docker run --rm --pull=never \
     -v "$repo_dir:/workspace" \
     -v "$gradle_cache_volume:/root/.gradle" \
@@ -38,7 +38,7 @@ docker run --rm --pull=never \
     "$build_image" \
     gradle --offline --no-daemon \
         "-Pandroid.aapt2FromMavenOverride=$aapt2_path" \
-        assembleDebug
+        assembleDebug assembleRelease
 
 echo "Building emulator image: $emulator_image"
 docker build -f docker/android17-emulator.Dockerfile -t "$emulator_image" .

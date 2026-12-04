@@ -211,7 +211,8 @@ final class SocialBrowser {
     }
 
     private static final String VIDEO_SITE_SCRIPT = """
-            const videoSite = /(^|\\.)(x\\.com|twitter\\.com|facebook\\.com|fb\\.com)$/.test(location.hostname);
+            const xSite = /(^|\\.)(x\\.com|twitter\\.com)$/.test(location.hostname);
+            const videoSite = xSite || /(^|\\.)(facebook\\.com|fb\\.com)$/.test(location.hostname);
             """;
 
     private static final String VIDEO_PLAYBACK_SCRIPT = """
@@ -262,11 +263,25 @@ final class SocialBrowser {
                 }
             }, {passive: true});
 
-            function isVideoFeed() {
+            function isXVideoFeed(target) {
+                if (/^\\/i\\/videos(\\/|$)/i.test(location.pathname)) return true;
+                if (!/^\\/[^/]+\\/status\\/[^/]+\\/[^/]+/.test(location.pathname)) return false;
+                // X can open its video feed in a fixed overlay on a post URL.
+                for (let node = target; node && node !== root; node = node.parentElement) {
+                    if (!(node instanceof Element)) continue;
+                    const style = getComputedStyle(node);
+                    if (style.position === 'fixed' && style.top === '0px' && style.bottom === '0px'
+                            && node.querySelector('video:not(article video, [role="article"] video)')) return true;
+                }
+                return false;
+            }
+
+            function isVideoFeed(target) {
                 if (!videoSite || !window.__focusVideoScrollEnabled) return false;
-                if (document.fullscreenElement?.tagName === 'VIDEO') return true;
-                if (/^\\/(reel|reels|watch|videos)(\\/|$)/i.test(location.pathname)
-                        || /^\\/i\\/videos(\\/|$)/i.test(location.pathname)) return true;
+                const fullscreen = document.fullscreenElement;
+                if (fullscreen?.matches('video') || fullscreen?.querySelector('video')) return true;
+                if (xSite) return isXVideoFeed(target);
+                if (/^\\/(reel|reels|watch|videos)(\\/|$)/i.test(location.pathname)) return true;
                 for (const video of document.querySelectorAll('video')) {
                     const rect = video.getBoundingClientRect();
                     if (rect.width >= innerWidth * .75 && rect.height >= innerHeight * .65
@@ -312,7 +327,7 @@ final class SocialBrowser {
                     const dy = Math.abs(clientY - touchStart.clientY);
                     if (Math.max(dx, dy) < 6) return;
                     vertical = dy > dx;
-                    if (vertical) blockedVideo = isVideoFeed();
+                    if (vertical) blockedVideo = isVideoFeed(event.target);
                 }
                 if (!vertical || !event.cancelable) return;
                 if (blockedVideo) {
@@ -332,7 +347,7 @@ final class SocialBrowser {
             }, {capture: true, passive: false});
             document.addEventListener('wheel', event => {
                 if (!event.cancelable || event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-                if (isVideoFeed()) {
+                if (isVideoFeed(event.target)) {
                     event.preventDefault();
                     return;
                 }
