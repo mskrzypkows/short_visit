@@ -4,11 +4,6 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 final class SocialPreferences {
-    static final String[] URLS = {
-            "https://x.com/home", "https://www.facebook.com/", "https://www.instagram.com/"
-    };
-    static final String[] SITES = {"X", "Facebook", "Instagram"};
-
     private static final String PREFS = "social_focus";
     private final SharedPreferences preferences;
 

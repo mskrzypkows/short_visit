@@ -1,11 +1,13 @@
 package com.socialwrapper.focus;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
-import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -13,16 +15,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.transition.ChangeBounds;
-import android.transition.Fade;
-import android.transition.TransitionManager;
-import android.transition.TransitionSet;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.WindowInsetsController;
 import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
@@ -48,20 +45,26 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
     private SocialBrowser browser;
     private WebView webView;
     private LinearLayout root;
+    private SystemBars systemBars;
+    private SocialSite pageSite;
     private LinearLayout header;
+    private FrameLayout headerSlot;
     private FrameLayout feed;
     private TextView remaining;
     private TextView compactRemaining;
     private ScrollView settingsPanel;
     private int pageBackground = BACKGROUND_COLOR;
     private int chromeBackground = BACKGROUND_COLOR;
-    private int statusBarHeight;
+    private int feedTopInset;
+    private int navigationScrollAnchor;
+    private boolean navigationDirectionTracked;
     private int headerScrollAnchor;
     private int headerSwipeDirection;
     private float feedTouchStartX;
     private float feedTouchStartY;
     private boolean headerVisible = true;
-    private boolean xPage;
+    private float headerReveal = 1f;
+    private ValueAnimator headerAnimator;
     private boolean settingsOpen;
     private boolean scrollNoticeVisible;
     private boolean trackingHeaderScroll;
@@ -89,23 +92,19 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         browser = new SocialBrowser(this, webView, preferences,
                 usage::recordScroll, () -> handler.post(this::showScrollLimitNotice), this);
         setContentView(root);
-        if (usage.isTimeLocked()) showTimeLock(); else browser.loadSite(0);
+        if (usage.isTimeLocked()) showTimeLock(); else browser.loadSite(SocialSite.X);
         updateCounters();
     }
 
     private void buildInterface() {
-        Paint statusBarPaint = new Paint();
-        statusBarPaint.setColor(Color.BLACK);
         root = new LinearLayout(this) {
-            @Override protected void onDraw(Canvas canvas) {
-                super.onDraw(canvas);
-                if (xPage && statusBarHeight > 0) {
-                    canvas.drawRect(0, 0, getWidth(), statusBarHeight, statusBarPaint);
-                }
+            @Override protected void dispatchDraw(Canvas canvas) {
+                super.dispatchDraw(canvas);
+                systemBars.draw(canvas, getWidth(), getHeight());
             }
         };
+        systemBars = new SystemBars(getWindow(), root, BACKGROUND_COLOR);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setWillNotDraw(false);
         root.setBackgroundColor(BACKGROUND_COLOR);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             root.setOnApplyWindowInsetsListener((view, windowInsets) -> applyFeedInsets(windowInsets));
@@ -124,7 +123,9 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         remaining.setEllipsize(android.text.TextUtils.TruncateAt.END);
         remaining.setPadding(dp(12), dp(8), 0, dp(8));
         header.addView(remaining, new LinearLayout.LayoutParams(0, -2, 1));
-        root.addView(header);
+        headerSlot = new FrameLayout(this);
+        headerSlot.addView(header, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        root.addView(headerSlot, new LinearLayout.LayoutParams(-1, -2));
 
         webView = new WebView(this);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -138,6 +139,7 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         webView.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
             if (y == oldY || !trackingHeaderScroll) return;
             viewportScrolled = true;
+            updateNavigationBackdropForScroll(y);
             headerScrollAnchor = headerVisible
                     ? Math.min(headerScrollAnchor, y) : Math.max(headerScrollAnchor, y);
             scheduleHeaderUpdate();
@@ -148,7 +150,7 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
                 return super.dispatchTouchEvent(event);
             }
         };
-        feed.addView(webView, new FrameLayout.LayoutParams(-1, -1));
+        feed.addView(webView, new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM));
 
         compactRemaining = label("", 12, true, Color.WHITE);
         compactRemaining.setSingleLine(true);
@@ -166,16 +168,15 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         root.addView(feed, new LinearLayout.LayoutParams(-1, 0, 1));
     }
 
-    @Override public void onXPageChanged(boolean isXPage) {
-        if (xPage == isXPage) return;
-        xPage = isXPage;
-        root.invalidate();
-        updateSystemBars();
-    }
-
     @Override public void onPageBackgroundChanged(int color) {
         pageBackground = color;
         updateChromeBackground();
+    }
+
+    @Override public void onPageSiteChanged(SocialSite site) {
+        if (pageSite == site) return;
+        pageSite = site;
+        updateSystemBars();
     }
 
     private void updateChromeBackground() {
@@ -186,7 +187,7 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             getWindow().setBackgroundDrawable(new ColorDrawable(color));
         }
-        updateStatusBarAppearance();
+        systemBars.updateAppearance(useDarkChromeText());
         updateCounters();
     }
 
@@ -196,82 +197,31 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
     }
 
     private WindowInsets applyFeedInsets(WindowInsets windowInsets) {
-        int top = windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top;
-        if (statusBarHeight != top) {
-            statusBarHeight = top;
-            root.invalidate();
-        }
-        int systemBars = WindowInsets.Type.systemBars();
-        int safeTypes = systemBars | WindowInsets.Type.displayCutout();
-        Insets safeInsets = windowInsets.getInsetsIgnoringVisibility(safeTypes);
-        boolean immersive = isImmersiveFeed();
-        int appliedTypes = safeTypes;
-        Insets padding = safeInsets;
-        if (immersive) {
-            if (xPage) {
-                padding = windowInsets.getInsetsIgnoringVisibility(safeTypes & ~WindowInsets.Type.navigationBars());
-            } else {
-                appliedTypes = systemBars;
-                padding = windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.captionBar());
-            }
-        }
-        if (settingsOpen) {
-            appliedTypes |= WindowInsets.Type.ime();
-            padding = Insets.max(padding, windowInsets.getInsets(WindowInsets.Type.ime()));
-        }
+        boolean edgeToEdgeFeed = !settingsOpen && !usage.isTimeLocked() && !isInMultiWindowMode();
+        SystemBars.Layout layout = systemBars.layout(windowInsets, edgeToEdgeFeed, settingsOpen);
+        Insets padding = layout.padding();
         root.setPadding(padding.left, padding.top, padding.right, padding.bottom);
-
-        FrameLayout.LayoutParams badgeParams = (FrameLayout.LayoutParams) compactRemaining.getLayoutParams();
-        int left = dp(10) + Math.max(0, safeInsets.left - padding.left);
-        int badgeTop = dp(6) + Math.max(0, safeInsets.top - padding.top);
-        int right = dp(10) + Math.max(0, safeInsets.right - padding.right);
-        if (badgeParams.leftMargin != left || badgeParams.topMargin != badgeTop || badgeParams.rightMargin != right) {
-            badgeParams.setMargins(left, badgeTop, right, 0);
-            compactRemaining.setLayoutParams(badgeParams);
-        }
-        return new WindowInsets.Builder(windowInsets).setInsets(appliedTypes, Insets.NONE).build();
+        updateFeedTopInset(layout.feedTopInset());
+        return layout.remainingInsets();
     }
 
-    private boolean isImmersiveFeed() {
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
-                && !headerVisible && !isInMultiWindowMode();
+    private void updateFeedTopInset(int inset) {
+        if (feedTopInset == inset) return;
+        feedTopInset = inset;
+        headerSlot.setPadding(0, inset, 0, 0);
+        FrameLayout.LayoutParams badgeParams = (FrameLayout.LayoutParams) compactRemaining.getLayoutParams();
+        badgeParams.topMargin = inset + dp(6);
+        compactRemaining.setLayoutParams(badgeParams);
+        if (browser != null && (!headerVisible || headerAnimator != null)) {
+            browser.setTopStatusInset(inset);
+        }
     }
 
     private void updateSystemBars() {
-        if (header == null) return;
-        updateStatusBarAppearance();
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return;
-        WindowInsetsController controller = getWindow().getInsetsController();
-        if (controller != null) {
-            boolean immersive = isImmersiveFeed();
-            controller.show(WindowInsets.Type.statusBars());
-            if (immersive) {
-                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                controller.hide(WindowInsets.Type.navigationBars());
-            } else {
-                controller.show(WindowInsets.Type.navigationBars());
-            }
-        }
-        root.requestApplyInsets();
-    }
-
-    private void updateStatusBarAppearance() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            getWindow().setStatusBarColor(xPage ? Color.BLACK : Color.TRANSPARENT);
-        }
-        boolean darkIcons = !xPage && useDarkChromeText();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            WindowInsetsController controller = getWindow().getInsetsController();
-            if (controller != null) {
-                int lightStatus = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
-                controller.setSystemBarsAppearance(darkIcons ? lightStatus : 0, lightStatus);
-            }
-        } else {
-            View decor = getWindow().getDecorView();
-            int flags = decor.getSystemUiVisibility();
-            int lightStatus = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
-            decor.setSystemUiVisibility(darkIcons ? flags | lightStatus : flags & ~lightStatus);
-        }
+        if (systemBars == null) return;
+        int statusBackground = settingsOpen || usage.isTimeLocked() || pageSite == null
+                ? Color.TRANSPARENT : pageSite.statusBarBackground;
+        systemBars.update(statusBackground, useDarkChromeText());
     }
 
     private void scheduleHeaderUpdate() {
@@ -283,6 +233,8 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
     private void beginHeaderTracking() {
         trackingHeaderScroll = true;
         headerScrollAnchor = webView.getScrollY();
+        navigationScrollAnchor = headerScrollAnchor;
+        navigationDirectionTracked = false;
         viewportScrolled = false;
         headerSwipeDirection = 0;
     }
@@ -290,6 +242,7 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
     private void trackFeedTouch(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
+                if (headerAnimator != null) headerAnimator.pause();
                 touchingFeed = true;
                 feedTouchStartX = event.getX();
                 feedTouchStartY = event.getY();
@@ -307,10 +260,12 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
                 }
                 touchingFeed = false;
                 scheduleHeaderUpdate();
+                if (!trackingHeaderScroll) resumeHeaderAnimation();
                 break;
             case MotionEvent.ACTION_CANCEL:
                 touchingFeed = false;
                 scheduleHeaderUpdate();
+                if (!trackingHeaderScroll) resumeHeaderAnimation();
                 break;
         }
     }
@@ -323,10 +278,15 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         int threshold = dp(16);
         // A scrollable element inside the page can move without changing WebView's scroll position.
         int direction = Math.abs(delta) >= threshold ? Integer.signum(delta) : headerSwipeDirection;
+        if (!navigationDirectionTracked && direction != 0) {
+            updateNavigationBackdropDirection(direction);
+        }
         if (!headerVisible && (direction < 0 || (viewportScrolled && y <= 0))) {
             setHeaderVisible(true, true);
         } else if (headerVisible && direction > 0 && !usage.isScreensLocked()) {
             setHeaderVisible(false, true);
+        } else {
+            resumeHeaderAnimation();
         }
     }
 
@@ -334,26 +294,96 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         handler.removeCallbacks(settleHeader);
         trackingHeaderScroll = false;
         setHeaderVisible(true, false);
+        systemBars.fadeNavigationBackdrop(true, false);
     }
 
     private void setHeaderVisible(boolean visible, boolean animate) {
-        if (!animate) TransitionManager.endTransitions(root);
-        if (headerVisible == visible) return;
-        if (animate) {
-            ChangeBounds feedBounds = new ChangeBounds();
-            feedBounds.setResizeClip(true);
-            feedBounds.addTarget(feed);
-            TransitionManager.beginDelayedTransition(root, new TransitionSet()
-                    .addTransition(feedBounds)
-                    .addTransition(new Fade().addTarget(header).addTarget(compactRemaining))
-                    .setDuration(HEADER_TRANSITION_MS)
-                    .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)));
+        if (headerVisible == visible && animate) return;
+        if (headerAnimator != null) {
+            ValueAnimator previous = headerAnimator;
+            headerAnimator = null;
+            previous.cancel();
         }
         headerVisible = visible;
-        header.setVisibility(visible ? View.VISIBLE : View.GONE);
-        compactRemaining.setVisibility(visible ? View.GONE : View.VISIBLE);
-        updateSystemBars();
-        if (animate) browser.syncPageBackground();
+        float targetReveal = visible ? 1f : 0f;
+        int width = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
+        int fullFeedHeight = feed.getHeight()
+                + (headerSlot.getVisibility() == View.VISIBLE ? headerSlot.getHeight() : 0);
+        if (!animate || width <= 0 || fullFeedHeight <= 0 || headerReveal == targetReveal) {
+            finishHeaderAnimation();
+            return;
+        }
+
+        browser.setTopStatusInset(feedTopInset);
+        header.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int toolbarHeight = header.getMeasuredHeight();
+        int expandedHeight = toolbarHeight + feedTopInset;
+        setViewHeight(header, toolbarHeight);
+        // Keep Chromium's viewport fixed and bottom-aligned while the parent clips its top edge.
+        setViewHeight(webView, fullFeedHeight);
+        drawHeaderFrame(headerReveal, expandedHeight);
+        headerSlot.setVisibility(View.VISIBLE);
+        compactRemaining.setVisibility(View.VISIBLE);
+
+        headerAnimator = ValueAnimator.ofFloat(headerReveal, targetReveal);
+        headerAnimator.setDuration(HEADER_TRANSITION_MS);
+        headerAnimator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
+        headerAnimator.addUpdateListener(animation ->
+                drawHeaderFrame((float) animation.getAnimatedValue(), expandedHeight));
+        headerAnimator.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator animation) {
+                if (headerAnimator != animation) return;
+                headerAnimator = null;
+                finishHeaderAnimation();
+            }
+        });
+        headerAnimator.start();
+    }
+
+    private void drawHeaderFrame(float reveal, int expandedHeight) {
+        headerReveal = reveal;
+        // Move only the feed's top edge; the weighted viewport still ends at the same bottom edge.
+        setViewHeight(headerSlot, Math.round(expandedHeight * reveal));
+        header.setAlpha(reveal);
+        compactRemaining.setAlpha(1f - reveal);
+    }
+
+    private void finishHeaderAnimation() {
+        headerReveal = headerVisible ? 1f : 0f;
+        headerSlot.setVisibility(headerVisible ? View.VISIBLE : View.GONE);
+        setViewHeight(headerSlot, ViewGroup.LayoutParams.WRAP_CONTENT);
+        setViewHeight(header, ViewGroup.LayoutParams.WRAP_CONTENT);
+        setViewHeight(webView, ViewGroup.LayoutParams.MATCH_PARENT);
+        header.setAlpha(1f);
+        compactRemaining.setAlpha(1f);
+        compactRemaining.setVisibility(headerVisible ? View.GONE : View.VISIBLE);
+        if (browser != null) browser.setTopStatusInset(headerVisible ? 0 : feedTopInset);
+    }
+
+    private void resumeHeaderAnimation() {
+        if (headerAnimator != null && headerAnimator.isPaused()) headerAnimator.resume();
+    }
+
+    private static void setViewHeight(View view, int height) {
+        ViewGroup.LayoutParams params = view.getLayoutParams();
+        if (params.height == height) return;
+        params.height = height;
+        view.setLayoutParams(params);
+    }
+
+    private void updateNavigationBackdropForScroll(int y) {
+        int delta = y - navigationScrollAnchor;
+        if (Math.abs(delta) < dp(12)) return;
+        navigationScrollAnchor = y;
+        navigationDirectionTracked = true;
+        updateNavigationBackdropDirection(Integer.signum(delta));
+    }
+
+    private void updateNavigationBackdropDirection(int direction) {
+        if (direction < 0 || !usage.isScreensLocked()) {
+            systemBars.fadeNavigationBackdrop(direction < 0, true);
+        }
     }
 
     private void showMenu(View anchor) {
@@ -367,10 +397,9 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         menu.setOutsideTouchable(true);
         menu.setElevation(dp(8));
 
-        for (int i = 0; i < SocialPreferences.SITES.length; i++) {
-            final int site = i;
-            addMenuItem(content, menu, i, SocialPreferences.SITES[i],
-                    preferences.getSelectedSite() == i, () -> selectSite(site));
+        for (SocialSite site : SocialSite.values()) {
+            addMenuItem(content, menu, site.id, site.displayName,
+                    preferences.getSelectedSite() == site.id, () -> selectSite(site));
         }
         View divider = new View(this);
         divider.setBackgroundColor(Color.rgb(66, 67, 82));
@@ -397,11 +426,6 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         TextView text = label(title, 15, selected, Color.WHITE);
         text.setPadding(dp(16), 0, 0, 0);
         row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-        if (selected) {
-            TextView check = label("✓", 16, true, Color.rgb(204, 201, 255));
-            check.setPadding(0, 0, 0, 0);
-            row.addView(check);
-        }
         row.setOnClickListener(v -> {
             menu.dismiss();
             action.run();
@@ -409,16 +433,16 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         menuContent.addView(row, new LinearLayout.LayoutParams(-1, dp(48)));
     }
 
-    private void selectSite(int site) {
+    private void selectSite(SocialSite site) {
         if (usage.isScreensLocked()) {
             showScrollLimitNotice();
             return;
         }
-        preferences.setSelectedSite(site);
+        preferences.setSelectedSite(site.id);
         loadSite(site);
     }
 
-    private void loadSite(int site) {
+    private void loadSite(SocialSite site) {
         boolean wasSettingsOpen = settingsOpen;
         closeSettings(false);
         showHeader();
@@ -442,7 +466,7 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
             @Override public void onClose() { closeSettings(true); }
         });
         root.addView(settingsPanel, new LinearLayout.LayoutParams(-1, 0, 1));
-        root.requestApplyInsets();
+        updateSystemBars();
     }
 
     private void closeSettings(boolean resumeTimer) {
@@ -455,16 +479,17 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
             root.removeView(settingsPanel);
         }
         settingsPanel = null;
-        root.requestApplyInsets();
         feed.setVisibility(View.VISIBLE);
         if (resumeTimer && !usage.isTimeLocked()) usage.resumeAfterSettings();
         else if (resumeTimer && usage.isTimeLocked()) showTimeLock();
         if (browser != null) browser.injectFilters();
+        updateSystemBars();
     }
 
     private void showTimeLock() {
         updateChromeBackground();
         showHeader();
+        updateSystemBars();
         webView.loadDataWithBaseURL(null, lockHtml("Daily browsing time reached"), "text/html", "UTF-8", null);
     }
 
@@ -530,12 +555,14 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         if (usage == null) return;
         usage.onResume(!settingsOpen);
         if (usage.isTimeLocked()) showTimeLock();
+        else updateSystemBars();
     }
 
     @Override protected void onPause() {
         touchingFeed = false;
         trackingHeaderScroll = false;
         handler.removeCallbacks(settleHeader);
+        setHeaderVisible(headerVisible, false);
         if (usage != null) usage.onPause();
         super.onPause();
     }

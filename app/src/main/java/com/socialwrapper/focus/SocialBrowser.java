@@ -20,8 +20,8 @@ final class SocialBrowser {
     }
 
     interface PageListener {
-        void onXPageChanged(boolean isXPage);
         void onPageBackgroundChanged(int color);
+        void onPageSiteChanged(SocialSite site);
     }
 
     private final Activity activity;
@@ -31,6 +31,7 @@ final class SocialBrowser {
     private final Runnable onScrollLimitAttempt;
     private final PageListener pageListener;
     private boolean scrollLocked;
+    private int topStatusInset;
 
     SocialBrowser(Activity activity, WebView webView, SocialPreferences preferences,
                   ScrollCallbacks scrollCallbacks, Runnable onScrollLimitAttempt,
@@ -66,7 +67,7 @@ final class SocialBrowser {
 
                 String host = uri.getHost();
                 boolean redirect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && request.isRedirect();
-                if (host == null || isSocialHost(host) || !request.hasGesture()
+                if (host == null || SocialSite.forHost(host) != null || !request.hasGesture()
                         || redirect || !"GET".equalsIgnoreCase(request.getMethod())) {
                     return false;
                 }
@@ -80,31 +81,26 @@ final class SocialBrowser {
             }
 
             @Override public void onPageCommitVisible(WebView view, String url) {
+                pageListener.onPageSiteChanged(SocialSite.forHost(Uri.parse(url).getHost()));
                 injectVideoPlaybackGuard();
-                pageListener.onXPageChanged(isXHost(Uri.parse(url).getHost()));
                 syncPageBackground();
+                if (topStatusInset > 0) injectTopStatusInset();
             }
 
             @Override public void onPageFinished(WebView view, String url) {
                 injectFilters();
                 syncPageBackground();
+                if (topStatusInset > 0) injectTopStatusInset();
+            }
+
+            @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                if (topStatusInset > 0) injectTopStatusInset();
             }
         });
     }
 
-    private boolean isSocialHost(String host) {
-        return isXHost(host)
-                || host.equals("facebook.com") || host.endsWith(".facebook.com") || host.equals("fb.com") || host.endsWith(".fb.com")
-                || host.equals("instagram.com") || host.endsWith(".instagram.com");
-    }
-
-    private boolean isXHost(String host) {
-        return host != null && (host.equals("x.com") || host.endsWith(".x.com")
-                || host.equals("twitter.com") || host.endsWith(".twitter.com"));
-    }
-
-    void loadSite(int site) {
-        webView.loadUrl(SocialPreferences.URLS[site]);
+    void loadSite(SocialSite site) {
+        webView.loadUrl(site.homeUrl);
     }
 
     void syncPageBackground() {
@@ -122,6 +118,51 @@ final class SocialBrowser {
             }
         });
     }
+
+    void setTopStatusInset(int inset) {
+        if (topStatusInset == inset) return;
+        topStatusInset = inset;
+        injectTopStatusInset();
+    }
+
+    private void injectTopStatusInset() {
+        webView.evaluateJavascript("(function(){const insetPixels=" + topStatusInset + ";"
+                + TOP_STATUS_INSET_SCRIPT + "})();", null);
+    }
+
+    private static final String TOP_STATUS_INSET_SCRIPT = """
+            let style = document.getElementById('focus-status-inset');
+            if (!insetPixels) {
+                if (style) style.remove();
+                return;
+            }
+            if (!document.documentElement) return;
+            const inset = insetPixels / (devicePixelRatio * (window.visualViewport?.scale || 1));
+            const pinned = new Set();
+            const controls = 'header,nav,[role="banner"],[role="navigation"],[role="tablist"],[data-testid="ScrollSnap-List"]';
+            for (const control of document.querySelectorAll(controls)) {
+                let header;
+                for (let node = control; node && node !== document.body; node = node.parentElement) {
+                    if (node.hasAttribute('data-focus-status-safe')) break;
+                    const computed = getComputedStyle(node);
+                    if (computed.position !== 'fixed' && computed.position !== 'sticky') continue;
+                    const top = parseFloat(computed.top);
+                    if (!(top >= -inset && top < inset)) continue;
+                    const bounds = node.getBoundingClientRect();
+                    if (bounds.top < inset && bounds.bottom > 0 && bounds.height <= innerHeight / 2) header = node;
+                }
+                if (header) pinned.add(header);
+            }
+            for (const header of pinned) header.setAttribute('data-focus-status-safe', '');
+            if (!style) {
+                style = document.createElement('style');
+                style.id = 'focus-status-inset';
+                (document.head || document.documentElement).appendChild(style);
+            }
+            const rule = '[data-focus-status-safe]{top:max(env(safe-area-inset-top,0px),'
+                    + inset + 'px)!important}';
+            if (style.textContent !== rule) style.textContent = rule;
+            """;
 
     private static final String PAGE_BACKGROUND_SCRIPT = """
             (() => {
