@@ -20,6 +20,7 @@ import android.widget.TextView;
 final class SettingsPanel {
     interface Listener {
         void onFilterChanged();
+        void onColorSchemeChanged();
         void onClose();
     }
 
@@ -31,14 +32,15 @@ final class SettingsPanel {
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(activity, 20), dp(activity, 12), dp(activity, 20), dp(activity, 28));
-        panel.setBackgroundColor(Color.rgb(16, 17, 26));
-        panel.addView(label(activity, preferences.getSelectedSite().displayName + " settings", 22, true, Color.WHITE));
-        panel.addView(label(activity, "Browsing time resets at local midnight.", 14, false, Color.LTGRAY));
+        panel.setBackgroundColor(activity.getColor(R.color.surface));
+        addColorScheme(activity, panel, preferences, listener);
+        panel.addView(label(activity, preferences.getSelectedSite().displayName + " settings", 22, true, activity.getColor(R.color.primary_text)));
+        panel.addView(label(activity, "Browsing time resets at local midnight.", 14, false, activity.getColor(R.color.secondary_text)));
         addScreenLimit(activity, panel, usage);
         addResetInterval(activity, panel, usage);
-        panel.addView(label(activity, "Minutes per day", 16, true, Color.WHITE));
+        panel.addView(label(activity, "Minutes per day", 16, true, activity.getColor(R.color.primary_text)));
         panel.addView(minutesStepper(activity, usage));
-        panel.addView(label(activity, "Content filters", 22, true, Color.WHITE));
+        panel.addView(label(activity, "Content filters", 22, true, activity.getColor(R.color.primary_text)));
         addSwitch(activity, panel, preferences, "Hide Search and Explore", "hideSearch", true, listener);
         addSwitch(activity, panel, preferences, "Hide Trends and recommendations", "hideTrends", true, listener);
         addSwitch(activity, panel, preferences, "Hide all videos", "hideVideos", true, listener);
@@ -46,9 +48,35 @@ final class SettingsPanel {
         Button done = button(activity, "Back to browsing");
         done.setOnClickListener(v -> listener.onClose());
         panel.addView(done);
-        panel.addView(label(activity, "Version " + BuildConfig.VERSION_NAME, 14, false, Color.LTGRAY));
+        panel.addView(label(activity, "Version " + BuildConfig.VERSION_NAME, 14, false, activity.getColor(R.color.secondary_text)));
         scroll.addView(panel);
         return scroll;
+    }
+
+    private static void addColorScheme(Activity activity, LinearLayout panel,
+                                       SocialPreferences preferences, Listener listener) {
+        Spinner spinner = new Spinner(activity);
+        spinner.setId(View.generateViewId());
+        TextView title = label(activity, "App color scheme", 18, true, activity.getColor(R.color.primary_text));
+        title.setLabelFor(spinner.getId());
+        panel.addView(title);
+        SocialPreferences.ColorScheme[] schemes = SocialPreferences.ColorScheme.values();
+        ArrayAdapter<SocialPreferences.ColorScheme> adapter = new ArrayAdapter<>(activity,
+                android.R.layout.simple_spinner_item, schemes);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(preferences.getColorScheme().ordinal());
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) {
+                if (schemes[index] != preferences.getColorScheme()) {
+                    preferences.setColorScheme(schemes[index]);
+                    listener.onColorSchemeChanged();
+                }
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        panel.addView(spinner);
     }
 
     private static void addScreenLimit(Activity activity, LinearLayout panel, UsageManager usage) {
@@ -61,7 +89,7 @@ final class SettingsPanel {
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setSelectAllOnFocus(true);
-        input.setTextColor(Color.WHITE);
+        input.setTextColor(activity.getColor(R.color.primary_text));
         input.setText(Integer.toString(usage.getScreenLimit()));
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
@@ -87,7 +115,7 @@ final class SettingsPanel {
             }
         });
 
-        TextView title = label(activity, "Feed screens per interval", 16, true, Color.WHITE);
+        TextView title = label(activity, "Feed screens per interval", 16, true, activity.getColor(R.color.primary_text));
         title.setLabelFor(input.getId());
         panel.addView(title);
 
@@ -110,10 +138,9 @@ final class SettingsPanel {
         int[] minutes = {1, 15, 30, 60, 120, 240, 480, 1440};
         String[] labels = {"1 minute", "15 minutes", "30 minutes", "1 hour", "2 hours",
                 "4 hours", "8 hours", "24 hours"};
-        Spinner spinner = new Spinner(new android.view.ContextThemeWrapper(activity,
-                android.R.style.Theme_Material));
+        Spinner spinner = new Spinner(activity);
         spinner.setId(View.generateViewId());
-        TextView title = label(activity, "Reset scroll limit every", 16, true, Color.WHITE);
+        TextView title = label(activity, "Reset scroll limit every", 16, true, activity.getColor(R.color.primary_text));
         title.setLabelFor(spinner.getId());
         panel.addView(title);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(spinner.getContext(),
@@ -138,7 +165,7 @@ final class SettingsPanel {
     private static View minutesStepper(Activity activity, UsageManager usage) {
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView valueText = label(activity, usage.getDailyMinutes() + " minutes", 17, true, Color.WHITE);
+        TextView valueText = label(activity, usage.getDailyMinutes() + " minutes", 17, true, activity.getColor(R.color.primary_text));
         Button less = button(activity, "−");
         Button more = button(activity, "+");
         less.setOnClickListener(v -> valueText.setText(usage.adjustDailyMinutes(-1) + " minutes"));
@@ -162,7 +189,7 @@ final class SettingsPanel {
     private static Switch toggle(Activity activity, String text, boolean checked) {
         Switch toggle = new Switch(activity);
         toggle.setText(text);
-        toggle.setTextColor(Color.WHITE);
+        toggle.setTextColor(activity.getColor(R.color.primary_text));
         toggle.setTextSize(15);
         toggle.setChecked(checked);
         return toggle;

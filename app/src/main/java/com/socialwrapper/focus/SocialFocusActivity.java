@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -35,8 +36,6 @@ import android.webkit.WebView;
 import java.util.Locale;
 
 abstract class SocialFocusActivity extends Activity implements SocialBrowser.PageListener {
-    private static final int BACKGROUND_COLOR = 0xFF10111A;
-    private static final int COMPACT_BADGE_COLOR = 0xE610111A;
     private static final long HEADER_TRANSITION_MS = 200;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -53,8 +52,8 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private TextView remaining;
     private TextView compactRemaining;
     private ScrollView settingsPanel;
-    private int pageBackground = BACKGROUND_COLOR;
-    private int chromeBackground = BACKGROUND_COLOR;
+    private int pageBackground;
+    private int chromeBackground;
     private int feedTopInset;
     private int navigationScrollAnchor;
     private boolean navigationDirectionTracked;
@@ -79,9 +78,21 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         updateCounters();
     };
 
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        preferences = new SocialPreferences(base);
+        SocialPreferences.ColorScheme scheme = preferences.getColorScheme();
+        if (scheme != SocialPreferences.ColorScheme.SYSTEM) {
+            Configuration override = new Configuration();
+            override.uiMode = scheme == SocialPreferences.ColorScheme.DARK
+                    ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
+            applyOverrideConfiguration(override);
+        }
+    }
+
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
-        preferences = new SocialPreferences(this);
+        pageBackground = chromeBackground = getColor(R.color.surface);
         usage = new UsageManager(new UsageManager.Listener() {
             @Override public void onUsageChanged() { updateCounters(); }
             @Override public void onTimeLimitReached() {
@@ -100,8 +111,22 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         browser = new SocialBrowser(this, webView, preferences,
                 usage::recordScroll, () -> handler.post(this::showScrollLimitNotice), this);
         setContentView(root);
-        if (usage.isTimeLocked()) showTimeLock(); else browser.loadSite(preferences.getSelectedSite());
+        Bundle history = saved == null ? null : saved.getBundle("browserHistory");
+        if (usage.isTimeLocked()) showTimeLock();
+        else if (history == null || webView.restoreState(history) == null) {
+            browser.loadSite(preferences.getSelectedSite());
+        }
+        if (saved != null && saved.getBoolean("settingsOpen")) openSettings();
         updateCounters();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("settingsOpen", settingsOpen);
+        if (!showingTimeLock) {
+            Bundle history = new Bundle();
+            if (webView.saveState(history) != null) out.putBundle("browserHistory", history);
+        }
     }
 
     private void buildInterface() {
@@ -111,9 +136,9 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
                 systemBars.draw(canvas, getWidth(), getHeight());
             }
         };
-        systemBars = new SystemBars(getWindow(), root, BACKGROUND_COLOR);
+        systemBars = new SystemBars(getWindow(), root, getColor(R.color.surface));
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(BACKGROUND_COLOR);
+        root.setBackgroundColor(chromeBackground);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             root.setOnApplyWindowInsetsListener((view, windowInsets) -> applyFeedInsets(windowInsets));
         }
@@ -136,6 +161,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         root.addView(headerSlot, new LinearLayout.LayoutParams(-1, -2));
 
         webView = new WebView(this);
+        webView.setBackgroundColor(getColor(R.color.surface));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.setOnGenericMotionListener((view, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
@@ -160,12 +186,12 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         };
         feed.addView(webView, new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM));
 
-        compactRemaining = label("", 12, true, Color.WHITE);
+        compactRemaining = label("", 12, true, getColor(R.color.primary_text));
         compactRemaining.setSingleLine(true);
         compactRemaining.setEllipsize(android.text.TextUtils.TruncateAt.END);
         compactRemaining.setPadding(dp(9), dp(3), dp(9), dp(3));
         GradientDrawable badge = new GradientDrawable();
-        badge.setColor(COMPACT_BADGE_COLOR);
+        badge.setColor(getColor(R.color.badge));
         badge.setCornerRadius(dp(12));
         compactRemaining.setBackground(badge);
         compactRemaining.setVisibility(View.GONE);
@@ -196,20 +222,23 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     }
 
     private void updateChromeBackground() {
-        int color = settingsOpen || usage.isTimeLocked() ? BACKGROUND_COLOR : pageBackground;
+        int surface = getColor(R.color.surface);
+        boolean matchPage = !settingsOpen && !usage.isTimeLocked()
+                && isLightBackground(pageBackground) == isLightBackground(surface);
+        int color = matchPage ? pageBackground : surface;
         if (chromeBackground == color) return;
         chromeBackground = color;
         root.setBackgroundColor(color);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             getWindow().setBackgroundDrawable(new ColorDrawable(color));
         }
-        systemBars.updateAppearance(useDarkChromeText());
+        systemBars.updateAppearance(isLightBackground(chromeBackground));
         updateCounters();
     }
 
-    private boolean useDarkChromeText() {
-        return 299 * Color.red(chromeBackground) + 587 * Color.green(chromeBackground)
-                + 114 * Color.blue(chromeBackground) >= 128_000;
+    private static boolean isLightBackground(int color) {
+        return 299 * Color.red(color) + 587 * Color.green(color)
+                + 114 * Color.blue(color) >= 128_000;
     }
 
     private WindowInsets applyFeedInsets(WindowInsets windowInsets) {
@@ -237,7 +266,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         if (systemBars == null) return;
         int statusBackground = settingsOpen || usage.isTimeLocked() || pageSite == null
                 ? Color.TRANSPARENT : pageSite.statusBarBackground;
-        systemBars.update(statusBackground, useDarkChromeText());
+        systemBars.update(statusBackground, isLightBackground(chromeBackground));
     }
 
     private void scheduleHeaderUpdate() {
@@ -406,10 +435,10 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(0, dp(6), 0, dp(6));
-        content.setBackground(new ColorDrawable(Color.rgb(31, 32, 46)));
+        content.setBackground(new ColorDrawable(getColor(R.color.menu_surface)));
 
         PopupWindow menu = new PopupWindow(content, dp(232), ViewGroup.LayoutParams.WRAP_CONTENT, true);
-        menu.setBackgroundDrawable(new ColorDrawable(Color.rgb(31, 32, 46)));
+        menu.setBackgroundDrawable(new ColorDrawable(getColor(R.color.menu_surface)));
         menu.setOutsideTouchable(true);
         menu.setElevation(dp(8));
 
@@ -418,7 +447,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
                     preferences.getSelectedSite() == site, () -> selectSite(site));
         }
         View divider = new View(this);
-        divider.setBackgroundColor(Color.rgb(66, 67, 82));
+        divider.setBackgroundColor(getColor(R.color.divider));
         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(-1, dp(1));
         dividerParams.setMargins(dp(14), dp(4), dp(14), dp(4));
         content.addView(divider, dividerParams);
@@ -439,10 +468,10 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         row.setFocusable(true);
 
         ImageView icon = new ImageView(this);
-        icon.setImageDrawable(new MenuIconDrawable(iconKind));
+        icon.setImageDrawable(new MenuIconDrawable(iconKind, getColor(R.color.menu_icon)));
         row.addView(icon, new LinearLayout.LayoutParams(dp(24), dp(24)));
 
-        TextView text = label(title, 15, selected, Color.WHITE);
+        TextView text = label(title, 15, selected, getColor(R.color.primary_text));
         text.setPadding(dp(16), 0, 0, 0);
         row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         row.setOnClickListener(v -> {
@@ -484,6 +513,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         usage.onPause();
         updateCounters();
         settingsPanel = SettingsPanel.create(this, preferences, usage, new SettingsPanel.Listener() {
+            @Override public void onColorSchemeChanged() { recreate(); }
             @Override public void onFilterChanged() { browser.injectFilters(); }
             @Override public void onClose() { closeSettings(true); }
         });
@@ -531,8 +561,13 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     }
 
     private String lockHtml(String title) {
-        return "<html><meta name='viewport' content='width=device-width,initial-scale=1'><body style='margin:0;background:#10111a;color:white;font:16px sans-serif;display:grid;place-items:center;height:100vh;text-align:center'><main><h1>"
+        return "<html><meta name='color-scheme' content='light dark'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='margin:0;background:" + cssColor(R.color.surface)
+                + ";color:" + cssColor(R.color.primary_text) + ";font:16px sans-serif;display:grid;place-items:center;height:100vh;text-align:center'><main><h1>"
                 + title + "</h1><p>Your limit resets at local midnight.</p></main></body></html>";
+    }
+
+    private String cssColor(int colorResource) {
+        return String.format(Locale.ROOT, "#%06x", getColor(colorResource) & 0xFFFFFF);
     }
 
     private void updateCounters() {
@@ -563,12 +598,12 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
                 : counters;
         if (!status.contentEquals(remaining.getText())) remaining.setText(status);
         if (!counters.contentEquals(compactRemaining.getText())) compactRemaining.setText(counters);
-        boolean darkText = useDarkChromeText();
+        boolean darkText = isLightBackground(chromeBackground);
         int color = scrollNoticeVisible
                 ? (darkText ? 0xFF874105 : 0xFFFFBE60)
                 : (darkText ? 0xFF26233F : 0xFFCCC9FF);
         if (remaining.getCurrentTextColor() != color) remaining.setTextColor(color);
-        int badgeColor = scrollNoticeVisible ? 0xFFFFBE60 : Color.WHITE;
+        int badgeColor = getColor(scrollNoticeVisible ? R.color.notice : R.color.primary_text);
         if (compactRemaining.getCurrentTextColor() != badgeColor) compactRemaining.setTextColor(badgeColor);
     }
 

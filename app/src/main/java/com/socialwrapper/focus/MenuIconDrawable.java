@@ -1,7 +1,6 @@
 package com.socialwrapper.focus;
 
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -14,9 +13,9 @@ final class MenuIconDrawable extends Drawable {
     private final int kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    MenuIconDrawable(int kind) {
+    MenuIconDrawable(int kind, int color) {
         this.kind = kind;
-        paint.setColor(Color.rgb(214, 211, 255));
+        paint.setColor(color);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
     }

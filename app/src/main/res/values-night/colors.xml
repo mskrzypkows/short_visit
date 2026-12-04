@@ -1,0 +1,10 @@
+<resources>
+    <color name="surface">#10111A</color>
+    <color name="menu_surface">#1F202E</color>
+    <color name="primary_text">#FFFFFF</color>
+    <color name="secondary_text">#CCCCCC</color>
+    <color name="menu_icon">#D6D3FF</color>
+    <color name="divider">#424352</color>
+    <color name="badge">#E610111A</color>
+    <color name="notice">#FFBE60</color>
+</resources>

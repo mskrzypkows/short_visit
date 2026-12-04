@@ -1,6 +1,6 @@
 # Short Visit
 
-Short Visit is an Android app that opens X, Facebook, and Instagram in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters.
+Short Visit is an Android app that opens X, Facebook, and Instagram in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters. **App color scheme** applies across all services. Choose **Light**, **Dark**, or **Follow system** (the default).
 
 ## Defaults
 

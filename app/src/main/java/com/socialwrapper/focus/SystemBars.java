@@ -33,7 +33,18 @@ final class SystemBars {
     SystemBars(Window window, View root, int fallbackNavigationColor) {
         this.window = window;
         this.root = root;
-        if (!EDGE_TO_EDGE) window.setNavigationBarColor(fallbackNavigationColor);
+        if (!EDGE_TO_EDGE) {
+            // Light navigation buttons are the only option through Android 7.1.
+            window.setNavigationBarColor(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? fallbackNavigationColor : Color.BLACK);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                View decor = window.getDecorView();
+                int flags = decor.getSystemUiVisibility();
+                int lightNav = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                decor.setSystemUiVisibility(Color.luminance(fallbackNavigationColor) > 0.5
+                        ? flags | lightNav : flags & ~lightNav);
+            }
+        }
     }
 
     void update(int statusBackground, boolean darkChrome) {

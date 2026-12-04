@@ -4,6 +4,14 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 final class SocialPreferences {
+    enum ColorScheme {
+        SYSTEM("Follow system"), LIGHT("Light"), DARK("Dark");
+
+        final String label;
+        ColorScheme(String label) { this.label = label; }
+        @Override public String toString() { return label; }
+    }
+
     private final Context context;
     private final SharedPreferences global;
     private SocialSite selectedSite;
@@ -36,6 +44,18 @@ final class SocialPreferences {
             editor.putBoolean("initialized", true).apply();
         }
         profile = forSite(selectedSite);
+    }
+
+    ColorScheme getColorScheme() {
+        String saved = global.getString("colorScheme", ColorScheme.SYSTEM.name());
+        for (ColorScheme scheme : ColorScheme.values()) {
+            if (scheme.name().equals(saved)) return scheme;
+        }
+        return ColorScheme.SYSTEM;
+    }
+
+    void setColorScheme(ColorScheme scheme) {
+        global.edit().putString("colorScheme", scheme.name()).apply();
     }
 
     SharedPreferences forSite(SocialSite site) {
