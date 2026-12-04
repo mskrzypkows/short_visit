@@ -12,6 +12,7 @@ android {
         targetSdk 35
         versionCode 1
         versionName '0.2.3'
+        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
     }
 
     buildFeatures {
@@ -22,4 +23,11 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // The device provides these libraries. Keep offline builds independent of AndroidX Test downloads.
+    def platformLibraries = new File(android.sdkDirectory, "platforms/${android.compileSdkVersion}/optional")
+    androidTestCompileOnly files(new File(platformLibraries, 'android.test.base.jar'),
+            new File(platformLibraries, 'android.test.runner.jar'))
 }

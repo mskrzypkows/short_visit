@@ -34,7 +34,7 @@ import android.webkit.WebView;
 
 import java.util.Locale;
 
-public final class MainActivity extends Activity implements SocialBrowser.PageListener {
+abstract class SocialFocusActivity extends Activity implements SocialBrowser.PageListener {
     private static final int BACKGROUND_COLOR = 0xFF10111A;
     private static final int COMPACT_BADGE_COLOR = 0xE610111A;
     private static final long HEADER_TRANSITION_MS = 200;
@@ -84,7 +84,7 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
             @Override public void onUsageChanged() { updateCounters(); }
             @Override public void onTimeLimitReached() {
                 showTimeLock();
-                Toast.makeText(MainActivity.this, "Daily browsing limit reached", Toast.LENGTH_LONG).show();
+                Toast.makeText(SocialFocusActivity.this, "Daily browsing limit reached", Toast.LENGTH_LONG).show();
             }
         });
         usage.initialize(getIntent().getBooleanExtra("resetDailyUsage", false));
@@ -407,11 +407,14 @@ public final class MainActivity extends Activity implements SocialBrowser.PageLi
         dividerParams.setMargins(dp(14), dp(4), dp(14), dp(4));
         content.addView(divider, dividerParams);
         addMenuItem(content, menu, 3, "Settings", false, this::openSettings);
+        if (!settingsOpen && !usage.isTimeLocked()) addPageMenuItems(content, menu, webView);
         menu.showAsDropDown(anchor, -dp(4), dp(2), Gravity.START);
     }
 
-    private void addMenuItem(LinearLayout menuContent, PopupWindow menu, int iconKind,
-                             String title, boolean selected, Runnable action) {
+    void addPageMenuItems(LinearLayout content, PopupWindow menu, WebView page) {}
+
+    final void addMenuItem(LinearLayout menuContent, PopupWindow menu, int iconKind,
+                           String title, boolean selected, Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(16), 0, dp(16), 0);

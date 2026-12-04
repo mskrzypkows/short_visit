@@ -13,7 +13,7 @@ The scroll counter measures downward movement in viewport heights. Scrolling bac
 
 ## Code structure
 
-- `MainActivity` wires the screen and lifecycle together.
+- `SocialFocusActivity` wires the screen and lifecycle together for both builds.
 - `SocialBrowser` configures the WebView, external-link handling, feed filters, and scroll bridge.
 - `UsageManager` owns daily usage, limits, persistence, and foreground timing.
 - `SettingsPanel` builds the settings UI, while `SocialPreferences` reads and writes saved site and filter options.
@@ -35,6 +35,51 @@ docker run --rm --pull=never \
 Set `ANDROID_BUILD_IMAGE` to the name or ID of a suitable image that is already present locally. The build will fail in offline mode if the image's Gradle cache does not contain the Android Gradle Plugin and its dependencies.
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+
+## Capture WebView test snapshots
+
+The `assembleDebug` APK includes snapshot capture under the usual **Social Focus** app name and
+package. Reinstall it in place with `adb install -r app/build/outputs/apk/debug/app-debug.apk` or
+the emulator reinstall script below. An update signed with the same key preserves app data and sign-ins.
+The `assembleRelease` build excludes the capture action and script.
+
+Open the X, Facebook, or Instagram page you want to test, wait for the desired content to appear,
+and select **Menu → Capture test snapshot**. On Android 6–9, grant storage permission when prompted.
+Find the resulting `social-focus-*.json` file in **Downloads**.
+
+Each file contains sanitized rendered HTML, the service hostname and normalized path, viewport,
+scroll position, capture time, and WebView version when available. Captures replace post text and
+omit page scripts, media URLs, form values, and browser storage. They retain structural attributes
+such as site-provided test IDs. Use dedicated test accounts for captures you plan to share.
+
+## Run the video filtering regression tests
+
+With an Android emulator or device connected to ADB, run:
+
+```sh
+gradle :app:connectedDebugAndroidTest
+```
+
+The tests replay saved Facebook and X home feeds in the Android WebView with network loading disabled.
+They check that **Hide all videos** hides a Facebook inline player and whole X video posts, keeps
+ordinary X posts visible, and restores the hidden content when switched off. The tests use isolated
+preferences and run without sign-ins.
+
+For offline Docker builds, use `assembleDebug assembleDebugAndroidTest` in the same builder as
+above, then run:
+
+```sh
+./scripts/test-social-focus.sh
+```
+
+The script starts a headless `social-focus-test-emulator` container from the local Android 17 image,
+waits for Android to boot, runs the tests offline, and removes the container. It uses
+`social-focus-android17:local` by default. Set `ANDROID17_IMAGE_NAME` to use another locally built
+image, or build the default with
+`docker build -f docker/android17-emulator.Dockerfile -t social-focus-android17:local .`.
+The script returns a nonzero exit code if a test fails.
+
+## Emulator workflows
 
 To install the existing APK and relaunch Social Focus inside the running emulator, run:
 
