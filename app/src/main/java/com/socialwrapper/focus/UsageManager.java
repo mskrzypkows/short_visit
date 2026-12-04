@@ -1,11 +1,12 @@
 package com.socialwrapper.focus;
 
-import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 
-import java.time.LocalDate;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Locale;
 
 final class UsageManager {
     interface Listener {
@@ -13,96 +14,128 @@ final class UsageManager {
         void onTimeLimitReached();
     }
 
-    private static final String PREFS = "social_focus";
-    private static final long SCROLL_SAVE_DELAY_MS = 250;
-    private final SharedPreferences preferences;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Listener listener;
+    private SharedPreferences preferences;
+    private SocialSite site;
     private long usedMillis;
     private long screensUsed;
     private boolean scrollUsageDirty;
     private int dailyMinutes;
-    private int dailyScreens;
+    private int screenLimit;
+    private int resetMinutes;
+    private long windowStart;
     private boolean screenLimitEnabled;
     private long foregroundStarted;
     private volatile boolean timeLocked;
+    private long nextMidnight;
 
     private final Runnable updateScrollUsage = this::saveAndReportScrollUsage;
-
     private final Runnable ticker = new Runnable() {
         @Override public void run() {
-            if (foregroundStarted == 0) return;
-            if (remainingMillis() <= 0) {
-                persistUsage();
+            long now = System.currentTimeMillis();
+            if (now >= nextMidnight) {
+                refreshDay(now);
+                if (!timeLocked && foregroundStarted == 0) foregroundStarted = now;
+            }
+            refreshScrollWindow(now);
+            if (!timeLocked && getTimeLeft(getElapsedForegroundMillis()) == 0) {
+                persistTime(now);
                 timeLocked = true;
                 listener.onTimeLimitReached();
-                return;
             }
             listener.onUsageChanged();
             handler.postDelayed(this, 1000);
         }
     };
 
-    UsageManager(Context context, Listener listener) {
-        this.preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    UsageManager(Listener listener) {
         this.listener = listener;
     }
 
-    void initialize(boolean resetDailyUsage) {
-        if (resetDailyUsage) resetDailyUsage();
-        refreshDailyState();
+    static String today() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new java.util.Date());
     }
 
-    synchronized void refreshDailyState() {
-        saveScrollUsage();
-        String today = LocalDate.now().toString();
-        if (!today.equals(preferences.getString("date", ""))) {
-            preferences.edit().putString("date", today).putLong("used", 0).putLong("screens", 0).apply();
-        }
+    synchronized void selectSite(SocialPreferences settings) {
+        if (preferences != null) onPause();
+        site = settings.getSelectedSite();
+        preferences = settings.forSite(site);
         usedMillis = preferences.getLong("used", 0);
         screensUsed = preferences.getLong("screens", 0);
         dailyMinutes = preferences.getInt("dailyMinutes", 30);
-        dailyScreens = preferences.getInt("dailyScreens", 25);
+        screenLimit = preferences.getInt("dailyScreens", 25);
+        resetMinutes = preferences.getInt("resetMinutes", 60);
+        windowStart = preferences.getLong("windowStart", 0);
         screenLimitEnabled = preferences.getBoolean("screenLimitEnabled", true);
+        refreshDay(System.currentTimeMillis());
+        refreshScrollWindow(System.currentTimeMillis());
+    }
+
+    private void refreshDay(long now) {
+        Calendar midnight = Calendar.getInstance();
+        midnight.setTimeInMillis(now);
+        midnight.set(Calendar.HOUR_OF_DAY, 0);
+        midnight.set(Calendar.MINUTE, 0);
+        midnight.set(Calendar.SECOND, 0);
+        midnight.set(Calendar.MILLISECOND, 0);
+        String date = new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(midnight.getTime());
+        if (!date.equals(preferences.getString("date", ""))) {
+            usedMillis = 0;
+            if (foregroundStarted != 0) foregroundStarted = Math.max(foregroundStarted, midnight.getTimeInMillis());
+            preferences.edit().putString("date", date).putLong("used", 0).apply();
+        }
+        midnight.add(Calendar.DAY_OF_MONTH, 1);
+        nextMidnight = midnight.getTimeInMillis();
         timeLocked = usedMillis >= dailyMinutes * 60_000L;
     }
 
-    private void resetDailyUsage() {
-        preferences.edit().putString("date", LocalDate.now().toString())
-                .putLong("used", 0).putLong("screens", 0).apply();
+    private synchronized void refreshScrollWindow(long now) {
+        long period = resetMinutes * 60_000L;
+        if (windowStart == 0 || now < windowStart) {
+            windowStart = now;
+        } else if (now - windowStart >= period) {
+            windowStart = now - (now - windowStart) % period;
+            screensUsed = 0;
+        } else {
+            return;
+        }
+        preferences.edit().putLong("windowStart", windowStart).putLong("screens", screensUsed).apply();
     }
 
     void onResume(boolean countForegroundUse) {
-        refreshDailyState();
-        if (countForegroundUse && !timeLocked) startTimer();
+        refreshDay(System.currentTimeMillis());
+        refreshScrollWindow(System.currentTimeMillis());
+        if (countForegroundUse) {
+            if (!timeLocked && foregroundStarted == 0) foregroundStarted = System.currentTimeMillis();
+            handler.removeCallbacks(ticker);
+            handler.post(ticker);
+        }
         listener.onUsageChanged();
     }
 
     void onPause() {
         handler.removeCallbacks(ticker);
-        persistUsage();
+        saveScrollUsage();
+        long now = System.currentTimeMillis();
+        if (now >= nextMidnight) refreshDay(now);
+        persistTime(now);
     }
 
-    void pauseForSettings() {
-        handler.removeCallbacks(ticker);
-        persistUsage();
-    }
-
-    void resumeAfterSettings() {
-        if (!timeLocked) startTimer();
-    }
-
-    private void startTimer() {
-        foregroundStarted = System.currentTimeMillis();
-        handler.removeCallbacks(ticker);
-        handler.post(ticker);
+    private void persistTime(long now) {
+        if (foregroundStarted != 0) usedMillis += Math.max(0, now - foregroundStarted);
+        foregroundStarted = 0;
+        preferences.edit().putLong("used", usedMillis).apply();
+        timeLocked = usedMillis >= dailyMinutes * 60_000L;
     }
 
     // Return the allowed distance when locking, or -1 to continue scrolling.
-    synchronized double recordScroll(double delta, double viewport) {
+    synchronized double recordScroll(int sourceSite, double delta, double viewport) {
+        if (sourceSite != site.id) return -1;
         if (timeLocked) return 0;
         if (!screenLimitEnabled) return -1;
-        long remaining = dailyScreens * 1000L - screensUsed;
+        refreshScrollWindow(System.currentTimeMillis());
+        long remaining = screenLimit * 1000L - screensUsed;
         if (remaining <= 0) return 0;
         double height = Math.max(1, viewport);
         long scrolled = Math.max(0, (long) Math.floor(delta / height * 1000));
@@ -113,7 +146,7 @@ final class UsageManager {
             handler.removeCallbacks(updateScrollUsage);
             handler.post(updateScrollUsage);
         } else if (!scrollUsageDirty) {
-            handler.postDelayed(updateScrollUsage, SCROLL_SAVE_DELAY_MS);
+            handler.postDelayed(updateScrollUsage, 250);
         }
         scrollUsageDirty = true;
         return reachedLimit ? remaining * height / 1000 : -1;
@@ -137,13 +170,20 @@ final class UsageManager {
         listener.onUsageChanged();
     }
 
-    synchronized void setDailyScreens(int screens) {
-        dailyScreens = Math.max(1, screens);
-        preferences.edit().putInt("dailyScreens", dailyScreens).apply();
+    synchronized void setScreenLimit(int screens) {
+        screenLimit = Math.max(1, screens);
+        preferences.edit().putInt("dailyScreens", screenLimit).apply();
         listener.onUsageChanged();
     }
 
-    synchronized int adjustDailyMinutes(int amount) {
+    synchronized void setResetMinutes(int minutes) {
+        resetMinutes = Math.max(1, minutes);
+        preferences.edit().putInt("resetMinutes", resetMinutes).apply();
+        refreshScrollWindow(System.currentTimeMillis());
+        listener.onUsageChanged();
+    }
+
+    int adjustDailyMinutes(int amount) {
         dailyMinutes = Math.max(1, Math.min(240, dailyMinutes + amount));
         preferences.edit().putInt("dailyMinutes", dailyMinutes).apply();
         timeLocked = usedMillis >= dailyMinutes * 60_000L;
@@ -151,12 +191,13 @@ final class UsageManager {
         return dailyMinutes;
     }
 
-    synchronized int getDailyMinutes() { return dailyMinutes; }
-    synchronized int getDailyScreens() { return dailyScreens; }
-    synchronized boolean isScreenLimitEnabled() { return screenLimitEnabled; }
+    int getDailyMinutes() { return dailyMinutes; }
+    int getScreenLimit() { return screenLimit; }
+    int getResetMinutes() { return resetMinutes; }
+    boolean isScreenLimitEnabled() { return screenLimitEnabled; }
     boolean isTimeLocked() { return timeLocked; }
     synchronized boolean isScreensLocked() {
-        return screenLimitEnabled && screensUsed >= dailyScreens * 1000L;
+        return screenLimitEnabled && screensUsed >= screenLimit * 1000L;
     }
 
     long getTimeLeft(long elapsed) {
@@ -164,23 +205,10 @@ final class UsageManager {
     }
 
     synchronized long getScreensLeft() {
-        return Math.max(0, (dailyScreens * 1000L - screensUsed + 999) / 1000);
+        return Math.max(0, (screenLimit * 1000L - screensUsed + 999) / 1000);
     }
 
     long getElapsedForegroundMillis() {
         return foregroundStarted == 0 ? 0 : Math.max(0, System.currentTimeMillis() - foregroundStarted);
-    }
-
-    private long remainingMillis() {
-        return dailyMinutes * 60_000L - usedMillis - getElapsedForegroundMillis();
-    }
-
-    private void persistUsage() {
-        saveScrollUsage();
-        if (foregroundStarted > 0) usedMillis += Math.max(0, System.currentTimeMillis() - foregroundStarted);
-        foregroundStarted = 0;
-        preferences.edit().putLong("used", usedMillis).apply();
-        timeLocked = usedMillis >= dailyMinutes * 60_000L;
-        listener.onUsageChanged();
     }
 }

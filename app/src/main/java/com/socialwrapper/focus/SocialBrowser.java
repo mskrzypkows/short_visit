@@ -16,7 +16,7 @@ import android.webkit.WebViewClient;
 
 final class SocialBrowser {
     interface ScrollCallbacks {
-        double onScroll(double delta, double viewport);
+        double onScroll(int site, double delta, double viewport);
     }
 
     interface PageListener {
@@ -80,8 +80,12 @@ final class SocialBrowser {
                 }
             }
 
-            @Override public void onPageCommitVisible(WebView view, String url) {
+            @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 pageListener.onPageSiteChanged(SocialSite.forHost(Uri.parse(url).getHost()));
+            }
+
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                if (!url.equals(view.getUrl())) return;
                 injectVideoPlaybackGuard();
                 syncPageBackground();
                 if (topStatusInset > 0) injectTopStatusInset();
@@ -197,7 +201,7 @@ final class SocialBrowser {
                 + "+'html[data-focus-scroll-locked]{overflow-y:hidden!important;overscroll-behavior-y:none!important}';"
                 + "if(style.textContent!==rules)style.textContent=rules;"
                 + VIDEO_PLAYBACK_SCRIPT
-                + "if(first){" + SCROLL_SCRIPT + "}"
+                + "if(first){const siteId=" + preferences.getSelectedSite().id + ";" + SCROLL_SCRIPT + "}"
                 + "window.__focusSetScrollLocked(" + scrollLocked + ");"
                 + "})();";
         webView.evaluateJavascript(script, null);
@@ -255,7 +259,7 @@ final class SocialBrowser {
                 const delta = y - lastY;
                 lastY = y;
                 if (!locked && delta > 0 && bridge) {
-                    const allowed = bridge.onScroll(delta, window.innerHeight);
+                    const allowed = bridge.onScroll(siteId, delta, window.innerHeight);
                     if (allowed < 0) return;
                     window.__focusSetScrollLocked(true);
                     if (allowed < delta) window.scrollBy({top: allowed - delta, behavior: 'instant'});
@@ -379,8 +383,8 @@ final class SocialBrowser {
     void goBack() { webView.goBack(); }
 
     private final class ScrollBridge {
-        @JavascriptInterface public double onScroll(double delta, double viewport) {
-            return scrollCallbacks.onScroll(delta, viewport);
+        @JavascriptInterface public double onScroll(int site, double delta, double viewport) {
+            return scrollCallbacks.onScroll(site, delta, viewport);
         }
 
         @JavascriptInterface public void onScrollLimitAttempt() {

@@ -16,7 +16,7 @@ if [[ "$running" != true ]]; then
     exit 1
 fi
 
-printf 'Installing Social Focus in %s...\n' "$container_name"
+printf 'Installing Short Visit in %s...\n' "$container_name"
 docker exec -i "$container_name" sh -eu -c '
     apk="$(mktemp --suffix=.apk /tmp/social-focus.XXXXXX)"
     trap "rm -f -- \"\$apk\"" EXIT

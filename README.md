@@ -1,15 +1,15 @@
-# Social Focus
+# Short Visit
 
-Social Focus is an Android app that opens X, Facebook, and Instagram in a standalone WebView. It keeps separate site tabs in one app and applies a shared daily feed-scroll allowance and foreground-use timer.
+Short Visit is an Android app that opens X, Facebook, and Instagram in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters.
 
 ## Defaults
 
-- 25 viewport heights of downward feed scrolling per day across all three sites
-- 30 minutes per day while the app is in the foreground
+- 25 viewport heights of downward feed scrolling per service every hour by default
+- 30 minutes of foreground browsing per service per day
 - Search, Explore, Trends, and recommendations hidden where the site exposes matching page elements
 - Video posts and feeds hidden by default on X and Facebook, with a separate default-on setting to block vertical scrolling in full-screen video feeds
 
-The scroll counter measures downward movement in viewport heights. Scrolling back up does not add to the counter. Both limits and filter settings are stored on the device and reset at local midnight, except filter preferences and limit settings, which remain saved.
+The scroll counter measures downward movement in viewport heights. Scrolling back up does not add to the counter. Each service’s scroll allowance renews at its chosen interval, starting when that service’s budget is first opened. Browsing time resets at local midnight. Settings and usage are saved on the device.
 
 ## Code structure
 
@@ -38,14 +38,14 @@ The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Capture WebView test snapshots
 
-The `assembleDebug` APK includes snapshot capture under the usual **Social Focus** app name and
+The `assembleDebug` APK includes snapshot capture under the usual **Short Visit** app name and
 package. Reinstall it in place with `adb install -r app/build/outputs/apk/debug/app-debug.apk` or
 the emulator reinstall script below. An update signed with the same key preserves app data and sign-ins.
 The `assembleRelease` build excludes the capture action and script.
 
 Open the X, Facebook, or Instagram page you want to test, wait for the desired content to appear,
 and select **Menu → Capture test snapshot**. On Android 6–9, grant storage permission when prompted.
-Find the resulting `social-focus-*.json` file in **Downloads**.
+Find the resulting `short-visit-*.json` file in **Downloads**.
 
 Each file contains sanitized rendered HTML, the service hostname and normalized path, viewport,
 scroll position, capture time, and WebView version when available. Captures replace post text and
@@ -81,7 +81,7 @@ The script returns a nonzero exit code if a test fails.
 
 ## Emulator workflows
 
-To install the existing APK and relaunch Social Focus inside the running emulator, run:
+To install the existing APK and relaunch Short Visit inside the running emulator, run:
 
 ```sh
 ./scripts/reinstall-social-focus.sh

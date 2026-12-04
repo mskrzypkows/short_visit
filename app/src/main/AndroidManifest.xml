@@ -2,7 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:allowBackup="true"
-        android:label="Social Focus"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Short Visit"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="false">
         <activity

@@ -66,6 +66,8 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private float headerReveal = 1f;
     private ValueAnimator headerAnimator;
     private boolean settingsOpen;
+    private boolean resumed;
+    private boolean showingTimeLock;
     private boolean scrollNoticeVisible;
     private boolean trackingHeaderScroll;
     private boolean touchingFeed;
@@ -80,19 +82,25 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         preferences = new SocialPreferences(this);
-        usage = new UsageManager(this, new UsageManager.Listener() {
+        usage = new UsageManager(new UsageManager.Listener() {
             @Override public void onUsageChanged() { updateCounters(); }
             @Override public void onTimeLimitReached() {
                 showTimeLock();
                 Toast.makeText(SocialFocusActivity.this, "Daily browsing limit reached", Toast.LENGTH_LONG).show();
             }
         });
-        usage.initialize(getIntent().getBooleanExtra("resetDailyUsage", false));
+        if (saved == null && getIntent().getBooleanExtra("resetDailyUsage", false)) {
+            for (SocialSite site : SocialSite.values()) {
+                preferences.forSite(site).edit().remove("date").remove("used")
+                        .remove("screens").remove("windowStart").apply();
+            }
+        }
+        usage.selectSite(preferences);
         buildInterface();
         browser = new SocialBrowser(this, webView, preferences,
                 usage::recordScroll, () -> handler.post(this::showScrollLimitNotice), this);
         setContentView(root);
-        if (usage.isTimeLocked()) showTimeLock(); else browser.loadSite(SocialSite.X);
+        if (usage.isTimeLocked()) showTimeLock(); else browser.loadSite(preferences.getSelectedSite());
         updateCounters();
     }
 
@@ -174,6 +182,14 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     }
 
     @Override public void onPageSiteChanged(SocialSite site) {
+        if (site != null && preferences.getSelectedSite() != site) {
+            activateSite(site);
+            if (settingsOpen) {
+                closeSettings(false);
+                openSettings();
+            }
+            if (usage.isTimeLocked()) showTimeLock();
+        }
         if (pageSite == site) return;
         pageSite = site;
         updateSystemBars();
@@ -399,7 +415,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
         for (SocialSite site : SocialSite.values()) {
             addMenuItem(content, menu, site.id, site.displayName,
-                    preferences.getSelectedSite() == site.id, () -> selectSite(site));
+                    preferences.getSelectedSite() == site, () -> selectSite(site));
         }
         View divider = new View(this);
         divider.setBackgroundColor(Color.rgb(66, 67, 82));
@@ -437,33 +453,36 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     }
 
     private void selectSite(SocialSite site) {
-        if (usage.isScreensLocked()) {
+        if (site == preferences.getSelectedSite() && usage.isScreensLocked() && !usage.isTimeLocked()) {
+            closeSettings(true);
             showScrollLimitNotice();
             return;
         }
-        preferences.setSelectedSite(site.id);
-        loadSite(site);
+        closeSettings(false);
+        activateSite(site);
+        showHeader();
+        if (usage.isTimeLocked()) showTimeLock();
+        else browser.loadSite(site);
     }
 
-    private void loadSite(SocialSite site) {
-        boolean wasSettingsOpen = settingsOpen;
-        closeSettings(false);
-        showHeader();
-        feed.setVisibility(View.VISIBLE);
-        if (usage.isTimeLocked()) {
-            showTimeLock();
-            return;
-        }
-        if (wasSettingsOpen) usage.resumeAfterSettings();
-        browser.loadSite(site);
+    private void activateSite(SocialSite site) {
+        showingTimeLock = false;
+        scrollNoticeVisible = false;
+        preferences.setSelectedSite(site);
+        usage.selectSite(preferences);
+        usage.onResume(resumed && !settingsOpen);
+        updateChromeBackground();
+        updateSystemBars();
     }
 
     private void openSettings() {
+        if (settingsOpen) return;
         settingsOpen = true;
         updateChromeBackground();
         showHeader();
         feed.setVisibility(View.GONE);
-        usage.pauseForSettings();
+        usage.onPause();
+        updateCounters();
         settingsPanel = SettingsPanel.create(this, preferences, usage, new SettingsPanel.Listener() {
             @Override public void onFilterChanged() { browser.injectFilters(); }
             @Override public void onClose() { closeSettings(true); }
@@ -483,13 +502,17 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         }
         settingsPanel = null;
         feed.setVisibility(View.VISIBLE);
-        if (resumeTimer && !usage.isTimeLocked()) usage.resumeAfterSettings();
-        else if (resumeTimer && usage.isTimeLocked()) showTimeLock();
+        if (resumeTimer) {
+            usage.onResume(resumed);
+            if (usage.isTimeLocked()) showTimeLock();
+        }
         if (browser != null) browser.injectFilters();
         updateSystemBars();
     }
 
     private void showTimeLock() {
+        if (showingTimeLock) return;
+        showingTimeLock = true;
         updateChromeBackground();
         showHeader();
         updateSystemBars();
@@ -500,7 +523,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         if (!usage.isScreensLocked() || scrollNoticeVisible) return;
         scrollNoticeVisible = true;
         if (!headerVisible) {
-            Toast.makeText(this, "Daily feed scroll limit reached", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Feed scroll limit reached", Toast.LENGTH_SHORT).show();
         }
         updateCounters();
         handler.removeCallbacks(hideScrollNotice);
@@ -514,6 +537,12 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     private void updateCounters() {
         if (remaining == null || usage == null) return;
+        if (showingTimeLock && !settingsOpen && !usage.isTimeLocked()) {
+            showingTimeLock = false;
+            updateChromeBackground();
+            updateSystemBars();
+            browser.loadSite(preferences.getSelectedSite());
+        }
         boolean screensLocked = usage.isScreensLocked();
         if (browser != null) browser.setScrollLocked(screensLocked);
         if (scrollNoticeVisible && !screensLocked) {
@@ -555,6 +584,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     @Override protected void onResume() {
         super.onResume();
+        resumed = true;
         if (usage == null) return;
         usage.onResume(!settingsOpen);
         if (usage.isTimeLocked()) showTimeLock();
@@ -562,6 +592,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     }
 
     @Override protected void onPause() {
+        resumed = false;
         touchingFeed = false;
         trackingHeaderScroll = false;
         handler.removeCallbacks(settleHeader);
@@ -572,7 +603,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     @Override public void onBackPressed() {
         if (settingsOpen) closeSettings(true);
-        else if (browser != null && browser.canGoBack()) {
+        else if (!usage.isTimeLocked() && browser != null && browser.canGoBack()) {
             showHeader();
             browser.goBack();
         }

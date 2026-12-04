@@ -17,7 +17,7 @@
     const route = path => path.split('/').map(segment =>
         !segment || routeSegments.has(segment.toLowerCase()) ? segment : '_').join('/');
 
-    const output = document.implementation.createHTMLDocument('Social Focus test snapshot');
+    const output = document.implementation.createHTMLDocument('Short Visit test snapshot');
     const viewport = output.createElement('meta');
     viewport.name = 'viewport';
     viewport.content = 'width=device-width, initial-scale=1';

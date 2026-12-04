@@ -7,6 +7,9 @@ import android.text.Editable;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.View;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -29,9 +32,10 @@ final class SettingsPanel {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(activity, 20), dp(activity, 12), dp(activity, 20), dp(activity, 28));
         panel.setBackgroundColor(Color.rgb(16, 17, 26));
-        panel.addView(label(activity, "Daily limits", 22, true, Color.WHITE));
-        panel.addView(label(activity, "Limits are shared across all three sites and reset at local midnight.", 14, false, Color.LTGRAY));
+        panel.addView(label(activity, preferences.getSelectedSite().displayName + " settings", 22, true, Color.WHITE));
+        panel.addView(label(activity, "Browsing time resets at local midnight.", 14, false, Color.LTGRAY));
         addScreenLimit(activity, panel, usage);
+        addResetInterval(activity, panel, usage);
         panel.addView(label(activity, "Minutes per day", 16, true, Color.WHITE));
         panel.addView(minutesStepper(activity, usage));
         panel.addView(label(activity, "Content filters", 22, true, Color.WHITE));
@@ -58,7 +62,7 @@ final class SettingsPanel {
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setSelectAllOnFocus(true);
         input.setTextColor(Color.WHITE);
-        input.setText(Integer.toString(usage.getDailyScreens()));
+        input.setText(Integer.toString(usage.getScreenLimit()));
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
@@ -67,7 +71,7 @@ final class SettingsPanel {
                 try {
                     int screens = Integer.parseInt(text.toString());
                     if (screens > 0) {
-                        usage.setDailyScreens(screens);
+                        usage.setScreenLimit(screens);
                         input.setError(null);
                         return;
                     }
@@ -79,11 +83,11 @@ final class SettingsPanel {
         });
         input.setOnFocusChangeListener((view, focused) -> {
             if (!focused && input.getError() != null) {
-                input.setText(Integer.toString(usage.getDailyScreens()));
+                input.setText(Integer.toString(usage.getScreenLimit()));
             }
         });
 
-        TextView title = label(activity, "Feed screens per day", 16, true, Color.WHITE);
+        TextView title = label(activity, "Feed screens per interval", 16, true, Color.WHITE);
         title.setLabelFor(input.getId());
         panel.addView(title);
 
@@ -91,15 +95,44 @@ final class SettingsPanel {
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
         Button less = button(activity, "−");
         Button more = button(activity, "+");
-        less.setOnClickListener(v -> input.setText(Integer.toString(Math.max(1, usage.getDailyScreens() - 1))));
+        less.setOnClickListener(v -> input.setText(Integer.toString(Math.max(1, usage.getScreenLimit() - 1))));
         more.setOnClickListener(v -> {
-            int screens = usage.getDailyScreens();
+            int screens = usage.getScreenLimit();
             if (screens < Integer.MAX_VALUE) input.setText(Integer.toString(screens + 1));
         });
         row.addView(less);
         row.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(more);
         panel.addView(row);
+    }
+
+    private static void addResetInterval(Activity activity, LinearLayout panel, UsageManager usage) {
+        int[] minutes = {1, 15, 30, 60, 120, 240, 480, 1440};
+        String[] labels = {"1 minute", "15 minutes", "30 minutes", "1 hour", "2 hours",
+                "4 hours", "8 hours", "24 hours"};
+        Spinner spinner = new Spinner(new android.view.ContextThemeWrapper(activity,
+                android.R.style.Theme_Material));
+        spinner.setId(View.generateViewId());
+        TextView title = label(activity, "Reset scroll limit every", 16, true, Color.WHITE);
+        title.setLabelFor(spinner.getId());
+        panel.addView(title);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(spinner.getContext(),
+                android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        for (int i = 0; i < minutes.length; i++) {
+            if (minutes[i] == usage.getResetMinutes()) spinner.setSelection(i);
+        }
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) {
+                if (spinner.isAttachedToWindow() && minutes[index] != usage.getResetMinutes()) {
+                    usage.setResetMinutes(minutes[index]);
+                }
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        panel.addView(spinner);
     }
 
     private static View minutesStepper(Activity activity, UsageManager usage) {

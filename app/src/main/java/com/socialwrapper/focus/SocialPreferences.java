@@ -4,25 +4,58 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 final class SocialPreferences {
-    private static final String PREFS = "social_focus";
-    private final SharedPreferences preferences;
+    private final Context context;
+    private final SharedPreferences global;
+    private SocialSite selectedSite;
+    private SharedPreferences profile;
 
     SocialPreferences(Context context) {
-        preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.context = context;
+        global = context.getSharedPreferences("social_focus", Context.MODE_PRIVATE);
+        selectedSite = SocialSite.X;
+        for (SocialSite site : SocialSite.values()) {
+            if (site.id == global.getInt("site", 0)) selectedSite = site;
+        }
+        for (SocialSite site : SocialSite.values()) {
+            SharedPreferences prefs = forSite(site);
+            if (prefs.contains("initialized")) continue;
+            SharedPreferences.Editor editor = prefs.edit();
+            for (String key : new String[]{"hideSearch", "hideTrends", "hideVideos",
+                    "blockVideoScroll", "screenLimitEnabled"}) {
+                editor.putBoolean(key, global.getBoolean(key, true));
+            }
+            editor.putInt("dailyMinutes", global.getInt("dailyMinutes", 30));
+            editor.putInt("dailyScreens", global.getInt("dailyScreens", 25));
+            if (site == selectedSite) {
+                editor.putString("date", global.getString("date", ""));
+                editor.putLong("used", global.getLong("used", 0));
+                if (UsageManager.today().equals(global.getString("date", ""))) {
+                    editor.putLong("screens", global.getLong("screens", 0));
+                }
+            }
+            editor.putBoolean("initialized", true).apply();
+        }
+        profile = forSite(selectedSite);
     }
 
-    int getSelectedSite() { return preferences.getInt("site", 0); }
+    SharedPreferences forSite(SocialSite site) {
+        return context.getSharedPreferences("social_focus_" + site.id, Context.MODE_PRIVATE);
+    }
 
-    void setSelectedSite(int site) {
-        preferences.edit().putInt("site", site).apply();
+    SocialSite getSelectedSite() { return selectedSite; }
+
+    void setSelectedSite(SocialSite site) {
+        selectedSite = site;
+        profile = forSite(site);
+        global.edit().putInt("site", site.id).apply();
     }
 
     boolean getBoolean(String key, boolean defaultValue) {
-        return preferences.getBoolean(key, defaultValue);
+        return profile.getBoolean(key, defaultValue);
     }
 
     void setBoolean(String key, boolean value) {
-        preferences.edit().putBoolean(key, value).apply();
+        profile.edit().putBoolean(key, value).apply();
     }
 
     String filterSettingsJson() {

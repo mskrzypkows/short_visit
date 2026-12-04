@@ -118,7 +118,7 @@ public final class MainActivity extends SocialFocusActivity {
             snapshot.put("service", siteName);
             snapshot.put("capturedAtEpochMs", capturedAt);
             snapshot.put("webViewVersion", webViewVersion == null ? JSONObject.NULL : webViewVersion);
-            String name = "social-focus-" + siteName + "-" + capturedAt + "-"
+            String name = "short-visit-" + siteName + "-" + capturedAt + "-"
                     + UUID.randomUUID().toString().substring(0, 8) + ".json";
             byte[] data = snapshot.toString(2).getBytes(StandardCharsets.UTF_8);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveToDownloads(name, data);
@@ -165,7 +165,7 @@ public final class MainActivity extends SocialFocusActivity {
         if (!downloads.isDirectory() && !downloads.mkdirs() && !downloads.isDirectory()) {
             throw new IOException("Could not open the Downloads directory");
         }
-        File pending = File.createTempFile(".social-focus-", ".tmp", downloads);
+        File pending = File.createTempFile(".short-visit-", ".tmp", downloads);
         try {
             try (OutputStream output = new FileOutputStream(pending)) {
                 output.write(data);

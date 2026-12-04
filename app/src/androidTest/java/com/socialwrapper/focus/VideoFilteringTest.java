@@ -146,7 +146,7 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         Context context = instrumentation.getTargetContext();
         preferencesContext = new ContextWrapper(context) {
             @Override public SharedPreferences getSharedPreferences(String name, int mode) {
-                return super.getSharedPreferences(PREFERENCES, mode);
+                return super.getSharedPreferences(PREFERENCES + name, mode);
             }
         };
         JSONObject snapshot = readFixture(instrumentation.getContext(), fixture);
@@ -156,12 +156,13 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         String html = snapshot.getString("html");
         instrumentation.runOnMainSync(() -> {
             preferences = new SocialPreferences(preferencesContext);
+            preferences.setSelectedSite(site);
             preferences.setBoolean("hideVideos", false);
             page = new WebView(context);
             page.layout(0, 0, 400, 800);
             page.getSettings().setBlockNetworkLoads(true);
             // The test only loads the fixture and never follows an external link.
-            browser = new SocialBrowser(new Activity(), page, preferences, (delta, viewport) -> -1,
+            browser = new SocialBrowser(new Activity(), page, preferences, (siteId, delta, viewport) -> -1,
                     () -> {}, new SocialBrowser.PageListener() {
                 @Override public void onPageBackgroundChanged(int color) {}
                 @Override public void onPageSiteChanged(SocialSite site) {}
@@ -179,14 +180,15 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
             }
             SystemClock.sleep(50);
         } while (SystemClock.uptimeMillis() < deadline);
-        throw new AssertionError("Social Focus filters did not load in the " + site.displayName + " fixture");
+        throw new AssertionError("Short Visit filters did not load in the " + site.displayName + " fixture");
     }
 
     @Override protected void tearDown() throws Exception {
         try {
             if (page != null) getInstrumentation().runOnMainSync(page::destroy);
             if (preferencesContext != null) {
-                preferencesContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().clear().commit();
+                preferencesContext.getSharedPreferences("social_focus", Context.MODE_PRIVATE).edit().clear().commit();
+                for (SocialSite site : SocialSite.values()) preferences.forSite(site).edit().clear().commit();
             }
         } finally {
             super.tearDown();
