@@ -8,8 +8,10 @@ Use **Reset [service] settings** in that service’s settings to restore its def
 
 - 50 screens of downward feed scrolling per service, resetting every hour
 - 25 minutes of foreground browsing per service per day
-- Search, Explore, trends, recommendations, and videos are visible
+- Search, Explore, and videos are visible where available
+- The **Hide Trends and recommendations** setting is available only on X and is off by default
 - Scrolling in full-screen video feeds is blocked
+- Recognized Instagram **Use the app** and **Open in app** prompts are hidden automatically
 
 The scroll counter measures downward movement in viewport heights. Scrolling back up does not add to the counter. Each service’s scroll allowance renews at its chosen interval, starting when that service’s budget is first opened. Browsing time resets at local midnight. Settings and usage are saved on the device.
 
@@ -76,7 +78,7 @@ Sign in inside Short Visit first for pages that require an account. The script p
 
 The Codex skill for this workflow is in [skills/capture-short-visit-page](skills/capture-short-visit-page/SKILL.md).
 
-## Run the video filtering regression tests
+## Run the Android regression tests
 
 With an Android emulator or device connected to ADB, run:
 
@@ -84,10 +86,10 @@ With an Android emulator or device connected to ADB, run:
 gradle -PshortVisitSigningDir=/path/to/short-visit-release :app:connectedReleaseAndroidTest
 ```
 
-The tests replay saved Facebook and X home feeds in the Android WebView with network loading disabled.
-They check that **Hide all videos** hides a Facebook inline player and whole X video posts, keeps
-ordinary X posts visible, and restores the hidden content when switched off. The tests use isolated
-preferences and run without sign-ins.
+The WebView tests replay saved pages from Facebook, X, Instagram, and LinkedIn with network loading disabled.
+They cover video hiding, full-screen video scroll blocking, search and Explore filtering, and Instagram app prompts.
+The suite also checks per-service settings and usage limits, including scroll allowance renewal and the local midnight reset.
+The tests use isolated preferences and run without sign-ins.
 
 To build and test both APKs with the Docker builder, run:
 
@@ -123,9 +125,10 @@ The rebuild script replaces the `social-focus-emulator-android17` container and 
 
 ## Android 17 emulator in Docker
 
-Build and launch an interactive Android 17 emulator with:
+Build the release APK before starting the interactive Android 17 emulator.
 
 ```sh
+./scripts/build-social-focus.sh
 ./scripts/start-android17-emulator.sh
 ```
 
