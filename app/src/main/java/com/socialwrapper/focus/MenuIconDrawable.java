@@ -10,6 +10,8 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 
 final class MenuIconDrawable extends Drawable {
+    static final int SETTINGS = -1;
+
     private final int kind;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -49,6 +51,19 @@ final class MenuIconDrawable extends Drawable {
                 canvas.drawCircle(12, 12, 4, paint);
                 paint.setStyle(Paint.Style.FILL);
                 canvas.drawCircle(17.5f, 6.7f, 1, paint);
+            }
+            case 3 -> {
+                canvas.drawRoundRect(new RectF(3.5f, 3.5f, 20.5f, 20.5f), 3, 3, paint);
+                canvas.drawLine(8, 10.8f, 8, 16.8f, paint);
+                canvas.drawLine(11.6f, 10.8f, 11.6f, 16.8f, paint);
+                Path n = new Path();
+                n.moveTo(11.6f, 13.2f);
+                n.cubicTo(11.6f, 11.6f, 12.8f, 10.6f, 14.2f, 10.6f);
+                n.cubicTo(15.6f, 10.6f, 16.6f, 11.5f, 16.6f, 13.2f);
+                n.lineTo(16.6f, 16.8f);
+                canvas.drawPath(n, paint);
+                paint.setStyle(Paint.Style.FILL);
+                canvas.drawCircle(8, 7.6f, 1.2f, paint);
             }
             default -> {
                 canvas.drawCircle(12, 12, 6.4f, paint);

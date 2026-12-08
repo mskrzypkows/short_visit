@@ -1,6 +1,8 @@
 (function applyPageFilters(pref, siteId, scrollLocked, playbackOnly) {
     const xSite = /(^|\.)(x\.com|twitter\.com)$/.test(location.hostname);
-    const videoSite = xSite || /(^|\.)(facebook\.com|fb\.com)$/.test(location.hostname);
+    const linkedInSite = /(^|\.)linkedin\.com$/.test(location.hostname);
+    const facebookSite = /(^|\.)(facebook\.com|fb\.com)$/.test(location.hostname);
+    const videoSite = xSite || linkedInSite || facebookSite;
     const hideVideos = videoSite && pref.videos;
     const wasHidingVideos = window.__focusHideVideos === true;
     window.__focusHideVideos = hideVideos;
@@ -20,13 +22,19 @@
 
     window.__focusVideoScrollEnabled = pref.blockVideoScroll;
     const selectors = [];
-    if (pref.search) selectors.push('[data-testid*="AppTabBar_Explore_Link"]', 'a[href*="/explore"]',
+    // LinkedIn links hashtags and mentions in posts to /search, so only its search box is hidden.
+    if (pref.search && linkedInSite) selectors.push('[role=search]', '[data-testid="typeahead-input"]');
+    else if (pref.search) selectors.push('[data-testid*="AppTabBar_Explore_Link"]', 'a[href*="/explore"]',
         'a[href*="/search"]', 'form[role=search]');
-    if (pref.trends) selectors.push('[data-testid="sidebarColumn"]', '[aria-label*="Timeline: Explore"]');
+    if (pref.search && facebookSite) selectors.push('[role=search]', 'input[type=search]',
+        '[aria-label="Search" i]', '[aria-label^="Search Facebook" i]');
+    if (pref.trends && xSite) selectors.push('[data-testid="sidebarColumn"]', '[aria-label*="Timeline: Explore"]');
     if (hideVideos) selectors.push('video', 'a[href*="/reel/"]', 'a[href*="/reels/"]',
         'a[href*="/i/videos"]', 'a[href*="/videos/"]', 'a[href*="/watch"]',
         'article:has(video)', 'article:has([data-video-id])',
         '[role=article]:has(video)', '[role=article]:has([data-video-id])');
+    if (hideVideos && linkedInSite) selectors.push(
+        '[data-testid="mainFeed"] [role=listitem]:has(video, [data-testid="poster-background"])');
     let style = document.getElementById('focus-style');
     if (!style) {
         style = document.createElement('style');
@@ -47,25 +55,37 @@
         const bridge = window.FocusBridge;
         const root = document.documentElement;
         let locked = false;
-        let lastY = window.scrollY;
+        const viewportScroller = () => document.scrollingElement || root;
+        const lastScrollTops = new WeakMap([[viewportScroller(), window.scrollY]]);
         window.__focusSetScrollLocked = enabled => {
             if (enabled === locked) return;
             locked = enabled;
-            lastY = window.scrollY;
             root.toggleAttribute('data-focus-scroll-locked', enabled);
         };
-        window.addEventListener('scroll', () => {
-            const y = window.scrollY;
-            const delta = y - lastY;
-            lastY = y;
-            if (!locked && delta > 0 && bridge) {
-                const allowed = bridge.onScroll(siteId, delta, window.innerHeight);
-                if (allowed < 0) return;
-                window.__focusSetScrollLocked(true);
-                if (allowed < delta) window.scrollBy({top: allowed - delta, behavior: 'instant'});
-                bridge.onScrollLimitAttempt();
+        // LinkedIn scrolls the feed in a full-height element instead of the window.
+        document.addEventListener('scroll', event => {
+            const scroller = event.target === document ? viewportScroller() : event.target;
+            const isWindow = scroller === viewportScroller();
+            if (!(scroller instanceof Element) || !isWindow && !isPageScroller(scroller)) return;
+            const y = scroller.scrollTop;
+            const lastY = lastScrollTops.get(scroller);
+            lastScrollTops.set(scroller, y);
+            if (lastY === undefined || y <= lastY || !bridge) return;
+            if (locked) {
+                // The CSS lock only covers the window, so undo inner scrolling such as flings.
+                if (!isWindow) {
+                    lastScrollTops.set(scroller, lastY);
+                    scroller.scrollTop = lastY;
+                }
+                return;
             }
-        }, {passive: true});
+            const delta = y - lastY;
+            const allowed = bridge.onScroll(siteId, delta, isWindow ? window.innerHeight : scroller.clientHeight);
+            if (allowed < 0) return;
+            window.__focusSetScrollLocked(true);
+            if (allowed < delta) scroller.scrollBy({top: allowed - delta, behavior: 'instant'});
+            bridge.onScrollLimitAttempt();
+        }, {capture: true, passive: true});
 
         function isXVideoFeed(target) {
             if (/^\/i\/videos(\/|$)/i.test(location.pathname)) return true;
@@ -85,6 +105,8 @@
             const fullscreen = document.fullscreenElement;
             if (fullscreen?.matches('video') || fullscreen?.querySelector('video')) return true;
             if (xSite) return isXVideoFeed(target);
+            // Portrait videos fill most of LinkedIn's feed without being a full-screen video feed.
+            if (linkedInSite) return false;
             if (/^\/(reel|reels|watch|videos)(\/|$)/i.test(location.pathname)) return true;
             for (const video of document.querySelectorAll('video')) {
                 const rect = video.getBoundingClientRect();
@@ -94,16 +116,32 @@
             return false;
         }
 
+        function isVerticalScroller(node) {
+            return node instanceof Element && node !== viewportScroller()
+                    && node.scrollHeight > node.clientHeight
+                    && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowY);
+        }
+
+        function isPageScroller(node) {
+            return linkedInSite && node.clientHeight >= innerHeight * .6 && isVerticalScroller(node);
+        }
+
         function isInsideScroller(target) {
             for (let node = target; node && node !== root; node = node.parentElement) {
-                if (node !== document.scrollingElement && node.scrollHeight > node.clientHeight
-                        && /^(auto|scroll|overlay)$/.test(getComputedStyle(node).overflowY)) return true;
+                if (isVerticalScroller(node) && !isPageScroller(node)) return true;
             }
             return false;
         }
 
-        function scrollUp(distance) {
-            if (window.scrollY > 0) window.scrollBy({top: -distance, behavior: 'instant'});
+        function pageScrollerOf(target) {
+            for (let node = target; node && node !== root; node = node.parentElement) {
+                if (isPageScroller(node)) return node;
+            }
+            return viewportScroller();
+        }
+
+        function scrollUp(scroller, distance) {
+            if (scroller.scrollTop > 0) scroller.scrollBy({top: -distance, behavior: 'instant'});
         }
 
         let touchStart;
@@ -111,6 +149,7 @@
         let vertical;
         let blockedVideo;
         let nestedScroller;
+        let pageScroller;
         let notified;
         document.addEventListener('touchstart', event => {
             touchStart = event.touches.length === 1 ? event.touches[0] : null;
@@ -119,6 +158,7 @@
             vertical = undefined;
             blockedVideo = false;
             nestedScroller = undefined;
+            pageScroller = undefined;
             notified = false;
         }, {capture: true, passive: true});
         document.addEventListener('touchmove', event => {
@@ -139,11 +179,14 @@
                 return;
             }
             if (!locked) return;
-            if (nestedScroller === undefined) nestedScroller = isInsideScroller(event.target);
+            if (nestedScroller === undefined) {
+                nestedScroller = isInsideScroller(event.target);
+                pageScroller = pageScrollerOf(event.target);
+            }
             if (nestedScroller) return;
             event.preventDefault();
             // The locked viewport can only move upward, even if a drag changes direction.
-            if (distance > 0) scrollUp(distance);
+            if (distance > 0) scrollUp(pageScroller, distance);
             if (distance < 0 && !notified && bridge) {
                 notified = true;
                 bridge.onScrollLimitAttempt();
@@ -159,7 +202,7 @@
             event.preventDefault();
             if (event.deltaY < 0) {
                 const step = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? innerHeight : 1;
-                scrollUp(-event.deltaY * step);
+                scrollUp(pageScrollerOf(event.target), -event.deltaY * step);
             } else if (bridge) {
                 bridge.onScrollLimitAttempt();
             }
@@ -169,13 +212,14 @@
             const target = event.target;
             if (target?.isContentEditable || target?.closest?.('input, textarea, select, [role="textbox"]')
                     || isInsideScroller(target)) return;
+            const scroller = pageScrollerOf(target);
             let distance;
             if (event.key === 'ArrowUp') distance = 40;
-            else if (event.key === 'PageUp') distance = innerHeight;
-            else if (event.key === 'Home') distance = window.scrollY;
+            else if (event.key === 'PageUp') distance = scroller === viewportScroller() ? innerHeight : scroller.clientHeight;
+            else if (event.key === 'Home') distance = scroller.scrollTop;
             else return;
             event.preventDefault();
-            scrollUp(distance);
+            scrollUp(scroller, distance);
         });
     }
 })

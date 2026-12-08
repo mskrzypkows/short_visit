@@ -226,9 +226,9 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(-1, dp(1));
         dividerParams.setMargins(dp(14), dp(4), dp(14), dp(4));
         content.addView(divider, dividerParams);
-        addMenuItem(content, menu, 3, "Settings", false, this::openSettings);
+        addMenuItem(content, menu, MenuIconDrawable.SETTINGS, "Settings", false, this::openSettings);
         if (!settingsOpen && !usage.isTimeLocked() && preferences.isSnapshotCaptureEnabled()) {
-            addMenuItem(content, menu, 3, "Capture test snapshot", false, () -> capture(webView));
+            addMenuItem(content, menu, MenuIconDrawable.SETTINGS, "Capture test snapshot", false, () -> capture(webView));
         }
         menu.showAsDropDown(anchor, -dp(4), dp(2), Gravity.START);
     }

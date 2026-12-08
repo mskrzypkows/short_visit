@@ -1,6 +1,6 @@
 # Short Visit
 
-Short Visit is an Android app that opens X, Facebook, and Instagram in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters. Under **Advanced settings**, **App color scheme** applies across all services. Choose **Light**, **Dark**, or **Follow system** (the default).
+Short Visit is an Android app that opens X, Facebook, Instagram, and LinkedIn in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters. Under **Advanced settings**, **App color scheme** applies across all services. Choose **Light**, **Dark**, or **Follow system** (the default).
 
 Use **Reset [service] settings** in that service’s settings to restore its default limits and filters.
 
@@ -55,7 +55,7 @@ uninstalling the debug app, which erases its local data.
 In **Menu → Settings → Advanced settings**, turn on **Show Capture test snapshot in main menu**.
 This app-wide setting is off by default. Return to browsing to use the action.
 
-Open the X, Facebook, or Instagram page you want to test, wait for the desired content to appear,
+Open the X, Facebook, Instagram, or LinkedIn page you want to test, wait for the desired content to appear,
 and select **Menu → Capture test snapshot**. On Android 6–9, grant storage permission when prompted.
 Find the resulting `short-visit-*.json` file in **Downloads**.
 

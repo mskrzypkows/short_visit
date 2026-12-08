@@ -43,7 +43,9 @@ final class SettingsPanel {
         panel.addView(minutesStepper(activity, usage));
         panel.addView(label(activity, "Content filters", 22, true, activity.getColor(R.color.primary_text)));
         addSwitch(activity, panel, preferences, "Hide Search and Explore", "hideSearch", listener);
-        addSwitch(activity, panel, preferences, "Hide Trends and recommendations", "hideTrends", listener);
+        if (preferences.getSelectedSite().supportsTrendsFilter()) {
+            addSwitch(activity, panel, preferences, "Hide Trends and recommendations", "hideTrends", listener);
+        }
         addSwitch(activity, panel, preferences, "Hide all videos", "hideVideos", listener);
         addSwitch(activity, panel, preferences, "Block scrolling in full-screen video feeds", "blockVideoScroll", listener);
         String service = preferences.getSelectedSite().displayName;

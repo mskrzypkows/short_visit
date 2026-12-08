@@ -23,6 +23,7 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
     private static final String FACEBOOK_FIXTURE = "social-focus-facebook-1796392037557-b5e6a716.json";
     private static final String X_FIXTURE = "social-focus-x-1796391987297-628f3d23.json";
     private static final String X_VIEWER_FIXTURE = "social-focus-x-1796400667360-0f22a9d5_full_screen_video.json";
+    private static final String LINKEDIN_FIXTURE = "social-focus-linkedin-1796726750895-40504772.json";
     private static final String PREFERENCES = "video_filter_test";
     private static final String VIDEO_STATE = """
             (() => {
@@ -39,6 +40,23 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
                     players: players.length,
                     visiblePlayers: players.filter(visible).length,
                     firstPlayerDisplay: players.length ? getComputedStyle(players[0]).display : '',
+                    videoPosts: videoPosts.length,
+                    visibleVideoPosts: videoPosts.filter(visible).length,
+                    ordinaryPosts: ordinaryPosts.length,
+                    visibleOrdinaryPosts: ordinaryPosts.filter(visible).length
+                };
+            })()
+            """;
+
+    private static final String LINKEDIN_POST_STATE = """
+            (() => {
+                const posts = [...document.querySelectorAll('[data-testid="mainFeed"] [role="listitem"]')]
+                        .filter(post => !post.parentElement.closest('[role="listitem"]'));
+                const videoPosts = posts.filter(post => post.querySelector('video'));
+                const ordinaryPosts = posts.filter(post => !post.querySelector('video'));
+                const visible = element => element.getClientRects().length > 0
+                        && getComputedStyle(element).visibility === 'visible';
+                return {
                     videoPosts: videoPosts.length,
                     visibleVideoPosts: videoPosts.filter(visible).length,
                     ordinaryPosts: ordinaryPosts.length,
@@ -115,6 +133,62 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
             preferences.setBoolean("blockVideoScroll", false);
             browser.injectFilters();
         });
+        assertVerticalScrollBlocked(false);
+    }
+
+    public void testLinkedInHidesVideoPostsAndKeepsOrdinaryPostsVisible() throws Exception {
+        loadFixture(SocialSite.LINKEDIN, LINKEDIN_FIXTURE);
+        JSONObject initial = new JSONObject(evaluate(LINKEDIN_POST_STATE));
+        int videoPosts = initial.getInt("videoPosts");
+        int visibleOrdinaryPosts = initial.getInt("visibleOrdinaryPosts");
+        assertTrue("The fixture must include video posts", videoPosts > 0);
+        assertTrue("The fixture must include ordinary posts", visibleOrdinaryPosts > 0);
+        assertEquals("All video posts start visible", videoPosts, initial.getInt("visibleVideoPosts"));
+
+        setVideoHiding(true);
+        JSONObject hidden = new JSONObject(evaluate(LINKEDIN_POST_STATE));
+        assertEquals("All video posts remain in the DOM", videoPosts, hidden.getInt("videoPosts"));
+        assertEquals("Video hiding must hide the whole post", 0, hidden.getInt("visibleVideoPosts"));
+        assertEquals("Ordinary posts stay visible", visibleOrdinaryPosts, hidden.getInt("visibleOrdinaryPosts"));
+
+        setVideoHiding(false);
+        JSONObject restored = new JSONObject(evaluate(LINKEDIN_POST_STATE));
+        assertEquals("Video posts return when hiding is off", videoPosts, restored.getInt("visibleVideoPosts"));
+        assertEquals("Ordinary posts are still visible", visibleOrdinaryPosts, restored.getInt("visibleOrdinaryPosts"));
+    }
+
+    public void testLinkedInHidesSearchBoxAndKeepsPostSearchLinks() throws Exception {
+        loadFixture(SocialSite.LINKEDIN, LINKEDIN_FIXTURE);
+        String searchState = """
+                (() => {
+                    const visible = element => element.getClientRects().length > 0;
+                    const count = selector => [...document.querySelectorAll(selector)].filter(visible).length;
+                    return {searchBoxes: count('[role="search"]'), postLinks: count('[role="listitem"] a[href^="/search"]')};
+                })()
+                """;
+        JSONObject initial = new JSONObject(evaluate(searchState));
+        assertEquals("The fixture must include the search box", 1, initial.getInt("searchBoxes"));
+        assertTrue("The fixture must include search links in posts", initial.getInt("postLinks") > 0);
+
+        getInstrumentation().runOnMainSync(() -> {
+            preferences.setBoolean("hideSearch", true);
+            browser.injectFilters();
+        });
+        JSONObject hidden = new JSONObject(evaluate(searchState));
+        assertEquals("The search box is hidden", 0, hidden.getInt("searchBoxes"));
+        assertEquals("Hashtag and mention links in posts stay visible",
+                initial.getInt("postLinks"), hidden.getInt("postLinks"));
+    }
+
+    public void testLinkedInPortraitVideoDoesNotBlockFeedScrolling() throws Exception {
+        loadFixture(SocialSite.LINKEDIN, LINKEDIN_FIXTURE);
+        assertEquals("true", evaluate("""
+                const player = document.querySelector('video');
+                player.getBoundingClientRect = () => ({
+                    width: innerWidth, height: innerHeight * .8, top: 0, bottom: innerHeight * .8
+                });
+                player.getBoundingClientRect().bottom > 0
+                """));
         assertVerticalScrollBlocked(false);
     }
 

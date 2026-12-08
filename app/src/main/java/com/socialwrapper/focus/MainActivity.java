@@ -43,7 +43,7 @@ public final class MainActivity extends SocialFocusActivity {
         Uri uri = pageUrl == null ? Uri.EMPTY : Uri.parse(pageUrl);
         SocialSite site = SocialSite.forHost(uri.getHost());
         if (site == null || !"https".equalsIgnoreCase(uri.getScheme())) {
-            notifyUser("Open an X, Facebook, or Instagram page first");
+            notifyUser("Open an X, Facebook, Instagram, or LinkedIn page first");
             return;
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
