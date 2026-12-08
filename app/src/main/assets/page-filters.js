@@ -2,7 +2,8 @@
     const xSite = /(^|\.)(x\.com|twitter\.com)$/.test(location.hostname);
     const linkedInSite = /(^|\.)linkedin\.com$/.test(location.hostname);
     const facebookSite = /(^|\.)(facebook\.com|fb\.com)$/.test(location.hostname);
-    const videoSite = xSite || linkedInSite || facebookSite;
+    const instagramSite = /(^|\.)instagram\.com$/.test(location.hostname);
+    const videoSite = xSite || linkedInSite || facebookSite || instagramSite;
     const hideVideos = videoSite && pref.videos;
     const wasHidingVideos = window.__focusHideVideos === true;
     window.__focusHideVideos = hideVideos;
@@ -22,19 +23,31 @@
 
     window.__focusVideoScrollEnabled = pref.blockVideoScroll;
     const selectors = [];
-    // LinkedIn links hashtags and mentions in posts to /search, so only its search box is hidden.
+    // LinkedIn and Instagram link hashtags in posts to search pages, so only their search entry points are hidden.
     if (pref.search && linkedInSite) selectors.push('[role=search]', '[data-testid="typeahead-input"]');
+    else if (pref.search && instagramSite) selectors.push('a[href="/explore/"]', 'a[href^="/explore/search"]');
     else if (pref.search) selectors.push('[data-testid*="AppTabBar_Explore_Link"]', 'a[href*="/explore"]',
         'a[href*="/search"]', 'form[role=search]');
     if (pref.search && facebookSite) selectors.push('[role=search]', 'input[type=search]',
         '[aria-label="Search" i]', '[aria-label^="Search Facebook" i]');
     if (pref.trends && xSite) selectors.push('[data-testid="sidebarColumn"]', '[aria-label*="Timeline: Explore"]');
-    if (hideVideos) selectors.push('video', 'a[href*="/reel/"]', 'a[href*="/reels/"]',
-        'a[href*="/i/videos"]', 'a[href*="/videos/"]', 'a[href*="/watch"]',
-        'article:has(video)', 'article:has([data-video-id])',
-        '[role=article]:has(video)', '[role=article]:has([data-video-id])');
+    // Instagram's feed reserves space for posts by their expected height, so collapsing a post shifts the
+    // rest out of view and leaves a blank screen. There, hidden videos keep their space instead.
+    const blankedSelectors = [];
+    const instagramVideoPosts = ['article:has(a[href*="/reel/"])', 'article:has(video):not(:has(li))'];
+    if (hideVideos && instagramSite) {
+        // Carousels keep their photos and only the video slide is hidden.
+        blankedSelectors.push('video', 'a[href*="/reel/"]', 'a[href*="/reels/"]', ...instagramVideoPosts,
+            ...instagramVideoPosts.map(post => post + ' *'));
+    } else if (hideVideos) {
+        selectors.push('video', 'a[href*="/reel/"]', 'a[href*="/reels/"]',
+            'a[href*="/i/videos"]', 'a[href*="/videos/"]', 'a[href*="/watch"]',
+            'article:has(video)', 'article:has([data-video-id])',
+            '[role=article]:has(video)', '[role=article]:has([data-video-id])');
+    }
     if (hideVideos && linkedInSite) selectors.push(
         '[data-testid="mainFeed"] [role=listitem]:has(video, [data-testid="poster-background"])');
+    window.__focusHiddenSelectors = [...selectors, ...blankedSelectors];
     let style = document.getElementById('focus-style');
     if (!style) {
         style = document.createElement('style');
@@ -42,6 +55,10 @@
         (document.head || document.documentElement).appendChild(style);
     }
     const rules = (selectors.length ? selectors.join(',') + '{display:none!important}' : '')
+        + (blankedSelectors.length ? blankedSelectors.join(',') + '{visibility:hidden!important}' : '')
+        + (hideVideos && instagramSite ? instagramVideoPosts.map(post => post + '::before').join(',')
+            + '{content:"Video hidden";visibility:visible;display:block;position:relative;top:180px;height:0;'
+            + 'overflow:visible;text-align:center;color:#8e8e8e;font:14px sans-serif}' : '')
         + 'html[data-focus-scroll-locked]{overflow-y:hidden!important;overscroll-behavior-y:none!important}';
     if (style.textContent !== rules) style.textContent = rules;
 
@@ -55,6 +72,10 @@
         const bridge = window.FocusBridge;
         const root = document.documentElement;
         let locked = false;
+        // Test snapshots include these counters to show how the page handled touches.
+        const touchStats = window.__focusTouchStats = {
+            touchMoves: 0, cancelableMoves: 0, videoFeedGestures: 0, blockedMoves: 0, stoppedPageEvents: 0
+        };
         const viewportScroller = () => document.scrollingElement || root;
         const lastScrollTops = new WeakMap([[viewportScroller(), window.scrollY]]);
         window.__focusSetScrollLocked = enabled => {
@@ -62,7 +83,7 @@
             locked = enabled;
             root.toggleAttribute('data-focus-scroll-locked', enabled);
         };
-        // LinkedIn scrolls the feed in a full-height element instead of the window.
+        // LinkedIn and Instagram Reels scroll the feed in a full-height element instead of the window.
         document.addEventListener('scroll', event => {
             const scroller = event.target === document ? viewportScroller() : event.target;
             const isWindow = scroller === viewportScroller();
@@ -105,8 +126,9 @@
             const fullscreen = document.fullscreenElement;
             if (fullscreen?.matches('video') || fullscreen?.querySelector('video')) return true;
             if (xSite) return isXVideoFeed(target);
-            // Portrait videos fill most of LinkedIn's feed without being a full-screen video feed.
+            // Feed videos on LinkedIn and Instagram fill most of the screen without being a full-screen video feed.
             if (linkedInSite) return false;
+            if (instagramSite) return /^\/(reels?|[^/]+\/reel)(\/|$)/i.test(location.pathname);
             if (/^\/(reel|reels|watch|videos)(\/|$)/i.test(location.pathname)) return true;
             for (const video of document.querySelectorAll('video')) {
                 const rect = video.getBoundingClientRect();
@@ -116,6 +138,55 @@
             return false;
         }
 
+        // Instagram Reels use touch-action: none and swipe from their own pointer and touch handlers,
+        // so cancelling the browser's scrolling is not enough: the swipe must not reach those handlers.
+        function installInstagramReelsSwipeBlock() {
+            let swipe;
+            let blocking = false;
+            const stop = event => {
+                event.stopImmediatePropagation();
+                touchStats.stoppedPageEvents++;
+            };
+            window.addEventListener('pointerdown', event => {
+                if (!event.isTrusted || event.pointerType !== 'touch') return;
+                swipe = {id: event.pointerId, x: event.clientX, y: event.clientY, target: event.target};
+                blocking = false;
+            }, true);
+            window.addEventListener('pointermove', event => {
+                if (!swipe || event.pointerId !== swipe.id) return;
+                if (!blocking) {
+                    const dx = Math.abs(event.clientX - swipe.x);
+                    const dy = Math.abs(event.clientY - swipe.y);
+                    if (Math.max(dx, dy) < 6 || dy <= dx || !isVideoFeed(swipe.target)) return;
+                    blocking = true;
+                }
+                stop(event);
+            }, true);
+            for (const type of ['pointerup', 'pointercancel']) {
+                window.addEventListener(type, event => {
+                    if (!blocking || !event.isTrusted || event.pointerId !== swipe?.id) return;
+                    stop(event);
+                    swipe.target.dispatchEvent(new PointerEvent('pointercancel', {
+                        bubbles: true, pointerId: event.pointerId, pointerType: 'touch', isPrimary: event.isPrimary
+                    }));
+                    swipe = null;
+                }, true);
+            }
+            window.addEventListener('touchmove', event => {
+                if (blocking) stop(event);
+            }, true);
+            for (const type of ['touchend', 'touchcancel']) {
+                window.addEventListener(type, event => {
+                    if (!blocking || !event.isTrusted) return;
+                    blocking = false;
+                    stop(event);
+                    event.target.dispatchEvent(new TouchEvent('touchcancel', {
+                        bubbles: true, changedTouches: [...event.changedTouches]
+                    }));
+                }, true);
+            }
+        }
+
         function isVerticalScroller(node) {
             return node instanceof Element && node !== viewportScroller()
                     && node.scrollHeight > node.clientHeight
@@ -123,7 +194,7 @@
         }
 
         function isPageScroller(node) {
-            return linkedInSite && node.clientHeight >= innerHeight * .6 && isVerticalScroller(node);
+            return (linkedInSite || instagramSite) && node.clientHeight >= innerHeight * .6 && isVerticalScroller(node);
         }
 
         function isInsideScroller(target) {
@@ -151,7 +222,8 @@
         let nestedScroller;
         let pageScroller;
         let notified;
-        document.addEventListener('touchstart', event => {
+        // Window capture listeners run before any touch handler the site adds.
+        window.addEventListener('touchstart', event => {
             touchStart = event.touches.length === 1 ? event.touches[0] : null;
             if (!touchStart) return;
             lastTouchY = touchStart.clientY;
@@ -161,8 +233,10 @@
             pageScroller = undefined;
             notified = false;
         }, {capture: true, passive: true});
-        document.addEventListener('touchmove', event => {
+        window.addEventListener('touchmove', event => {
             if (!touchStart || event.touches.length !== 1) return;
+            touchStats.touchMoves++;
+            if (event.cancelable) touchStats.cancelableMoves++;
             const {clientX, clientY} = event.touches[0];
             const distance = clientY - lastTouchY;
             lastTouchY = clientY;
@@ -172,9 +246,11 @@
                 if (Math.max(dx, dy) < 6) return;
                 vertical = dy > dx;
                 if (vertical) blockedVideo = isVideoFeed(event.target);
+                if (blockedVideo) touchStats.videoFeedGestures++;
             }
             if (!vertical || !event.cancelable) return;
             if (blockedVideo) {
+                touchStats.blockedMoves++;
                 event.preventDefault();
                 return;
             }
@@ -221,5 +297,7 @@
             event.preventDefault();
             scrollUp(scroller, distance);
         });
+        // Registered last so the handlers above still see the swipe.
+        if (instagramSite) installInstagramReelsSwipeBlock();
     }
 })

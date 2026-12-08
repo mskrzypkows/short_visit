@@ -23,6 +23,7 @@
     viewport.content = 'width=device-width, initial-scale=1';
     output.head.appendChild(viewport);
     let nodeCount = 0;
+    const hiddenSelectors = window.__focusHiddenSelectors ?? [];
 
     function copyElement(source, target) {
         const role = source.getAttribute('role');
@@ -32,6 +33,8 @@
             target.setAttribute('data-testid', testId.replace(/[0-9]{4,}/g, '_'));
         }
         if (source.hasAttribute('data-video-id')) target.setAttribute('data-video-id', '');
+        const hiddenBy = hiddenSelectors.filter(selector => source.matches(selector));
+        if (hiddenBy.length) target.setAttribute('data-focus-hidden-by', hiddenBy.join(' | '));
         for (const name of ['aria-label', 'title', 'placeholder']) {
             const label = safeLabel(source.getAttribute(name));
             if (label) target.setAttribute(name, label);
@@ -59,7 +62,10 @@
         if (/^(auto|scroll|overlay)$/.test(computed.overflowY)) {
             target.style.overflowY = computed.overflowY;
             target.style.height = computed.height;
+            target.style.scrollSnapType = computed.scrollSnapType;
+            target.style.scrollBehavior = computed.scrollBehavior;
         }
+        if (computed.touchAction !== 'auto') target.style.touchAction = computed.touchAction;
         if (source.localName === 'video') {
             target.style.width = computed.width;
             target.style.height = computed.height;
@@ -98,6 +104,11 @@
             route: route(location.pathname),
             viewport: {width: innerWidth, height: innerHeight, devicePixelRatio},
             scrollY,
+            filters: {
+                installed: window.__focusInstalled === true,
+                blockVideoScroll: window.__focusVideoScrollEnabled === true,
+                touchStats: window.__focusTouchStats ?? null
+            },
             html: '<!doctype html>\n' + output.documentElement.outerHTML
         };
     } finally {

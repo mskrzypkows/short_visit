@@ -24,6 +24,10 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
     private static final String X_FIXTURE = "social-focus-x-1796391987297-628f3d23.json";
     private static final String X_VIEWER_FIXTURE = "social-focus-x-1796400667360-0f22a9d5_full_screen_video.json";
     private static final String LINKEDIN_FIXTURE = "social-focus-linkedin-1796726750895-40504772.json";
+    private static final String INSTAGRAM_FIXTURE = "social-focus-instagram-1796733070756-09e7c056.json";
+    private static final String INSTAGRAM_CAROUSEL_FIXTURE = "social-focus-instagram-1796739090610_carousels.json";
+    private static final String INSTAGRAM_LONG_FEED_FIXTURE = "social-focus-instagram-1796739571247-32b8ec22.json";
+    private static final String INSTAGRAM_REELS_FIXTURE = "social-focus-instagram-1796732770928-78820196_reels.json";
     private static final String PREFERENCES = "video_filter_test";
     private static final String VIDEO_STATE = """
             (() => {
@@ -189,6 +193,111 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
                 });
                 player.getBoundingClientRect().bottom > 0
                 """));
+        assertVerticalScrollBlocked(false);
+    }
+
+    public void testInstagramHidesVideoPostsAndKeepsPhotoPostsVisible() throws Exception {
+        JSONObject initial = loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_FIXTURE);
+        int videoPosts = initial.getInt("videoPosts");
+        int ordinaryPosts = initial.getInt("ordinaryPosts");
+        assertTrue("The fixture must include video posts", videoPosts > 0);
+        assertTrue("The fixture must include photo posts", ordinaryPosts > 0);
+        assertEquals("All video posts start visible", videoPosts, initial.getInt("visibleVideoPosts"));
+
+        JSONObject hidden = setVideoHiding(true);
+        assertEquals("Video hiding must hide the whole post", 0, hidden.getInt("visibleVideoPosts"));
+        assertEquals("Photo posts stay visible", ordinaryPosts, hidden.getInt("visibleOrdinaryPosts"));
+
+        JSONObject restored = setVideoHiding(false);
+        assertEquals("Video posts return when hiding is off", videoPosts, restored.getInt("visibleVideoPosts"));
+        assertEquals("Photo posts are still visible", ordinaryPosts, restored.getInt("visibleOrdinaryPosts"));
+    }
+
+    public void testInstagramKeepsCarouselsWhenVideoSlidesLoad() throws Exception {
+        loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_CAROUSEL_FIXTURE);
+        String carouselState = """
+                (() => {
+                    const visible = element => element.getClientRects().length > 0
+                            && getComputedStyle(element).visibility === 'visible';
+                    const carousels = [...document.querySelectorAll('article')].filter(post => post.querySelector('li'));
+                    return {
+                        carousels: carousels.length,
+                        visibleCarousels: carousels.filter(visible).length,
+                        visibleVideos: [...document.querySelectorAll('article li video')].filter(visible).length
+                    };
+                })()
+                """;
+        setVideoHiding(true);
+        evaluate("""
+                const carousel = [...document.querySelectorAll('article')]
+                        .filter(post => post.querySelector('li') && !post.querySelector('video')).pop();
+                // Instagram adds a carousel's video slide once the user swipes near it.
+                carousel.querySelector('li').appendChild(document.createElement('video'));
+                """);
+        JSONObject state = new JSONObject(evaluate(carouselState));
+        assertTrue("The fixture must include carousels", state.getInt("carousels") > 1);
+        assertEquals("Carousels stay in the feed", state.getInt("carousels"), state.getInt("visibleCarousels"));
+        assertEquals("Video slides in carousels are hidden", 0, state.getInt("visibleVideos"));
+    }
+
+    public void testInstagramHiddenPostsKeepTheirSpaceInTheFeed() throws Exception {
+        loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_LONG_FEED_FIXTURE);
+        String layout = """
+                (() => [...document.querySelectorAll('article')].map(post => {
+                    const box = post.getBoundingClientRect();
+                    return Math.round(box.top + scrollY) + ':' + Math.round(box.height);
+                }).join(','))()
+                """;
+        String shown = evaluate(layout);
+        JSONObject hidden = setVideoHiding(true);
+        assertTrue("The fixture must include hidden video posts", hidden.getInt("videoPosts") > 0);
+        assertEquals("Video posts are hidden", 0, hidden.getInt("visibleVideoPosts"));
+        // Instagram places posts by their expected height, so collapsing one would blank the feed.
+        assertEquals("Hidden posts keep their position and height", shown, evaluate(layout));
+    }
+
+    public void testInstagramHidesExploreTabAndKeepsPostExploreLinks() throws Exception {
+        loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_FIXTURE);
+        String searchState = """
+                (() => {
+                    const visible = element => element.getClientRects().length > 0;
+                    const count = selector => [...document.querySelectorAll(selector)].filter(visible).length;
+                    return {exploreTabs: count('a[href="/explore/"]'), postLinks: count('article a[href^="/explore/_"]')};
+                })()
+                """;
+        JSONObject initial = new JSONObject(evaluate(searchState));
+        assertEquals("The fixture must include the Explore tab", 1, initial.getInt("exploreTabs"));
+        assertTrue("The fixture must include Explore links in posts", initial.getInt("postLinks") > 0);
+
+        getInstrumentation().runOnMainSync(() -> {
+            preferences.setBoolean("hideSearch", true);
+            browser.injectFilters();
+        });
+        JSONObject hidden = new JSONObject(evaluate(searchState));
+        assertEquals("The Explore tab is hidden", 0, hidden.getInt("exploreTabs"));
+        assertEquals("Hashtag and location links in posts stay visible",
+                initial.getInt("postLinks"), hidden.getInt("postLinks"));
+    }
+
+    public void testInstagramFeedVideoDoesNotBlockScrolling() throws Exception {
+        loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_FIXTURE);
+        assertEquals("true", evaluate("""
+                const player = document.querySelector('article video');
+                player.getBoundingClientRect = () => ({
+                    width: innerWidth, height: innerHeight * .8, top: 0, bottom: innerHeight * .8
+                });
+                player.getBoundingClientRect().bottom > 0
+                """));
+        assertVerticalScrollBlocked(false);
+    }
+
+    public void testInstagramReelsBlockVerticalScrolling() throws Exception {
+        loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_REELS_FIXTURE);
+        assertVerticalScrollBlocked(true);
+        getInstrumentation().runOnMainSync(() -> {
+            preferences.setBoolean("blockVideoScroll", false);
+            browser.injectFilters();
+        });
         assertVerticalScrollBlocked(false);
     }
 
