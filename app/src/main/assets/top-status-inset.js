@@ -27,7 +27,11 @@
         style.id = 'focus-status-inset';
         (document.head || document.documentElement).appendChild(style);
     }
-    const rule = '[data-focus-status-safe]{top:max(env(safe-area-inset-top,0px),'
+    let rule = '[data-focus-status-safe]{top:max(env(safe-area-inset-top,0px),'
             + inset + 'px)!important}';
+    if (/(^|\.)instagram\.com$/.test(location.hostname) && location.pathname === '/') {
+        // The feed nav reserves space for its fixed header.
+        rule += 'section > nav:has(> div > header){display:none!important}';
+    }
     if (style.textContent !== rule) style.textContent = rule;
 })

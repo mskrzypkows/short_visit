@@ -6,7 +6,7 @@
             + 'span strong table tbody td textarea th thead tr ul video').split(' '));
     const skipped = new Set(['script', 'style', 'link', 'template', 'noscript', 'iframe', 'object', 'embed']);
     const labels = new Set(['explore', 'home', 'profile', 'reels', 'search', 'search and explore',
-        'timeline: explore', 'trending', 'trends', 'video', 'videos', 'watch']);
+        'timeline: explore', 'trending', 'trends', 'use the app', 'video', 'videos', 'watch']);
     const routeSegments = new Set(['accounts', 'challenge', 'checkpoint', 'explore', 'home', 'i', 'login',
         'p', 'reel', 'reels', 'search', 'status', 'video', 'videos', 'watch']);
     const safeLabel = value => {

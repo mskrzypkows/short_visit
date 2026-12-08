@@ -23,6 +23,7 @@
 
     window.__focusVideoScrollEnabled = pref.blockVideoScroll;
     const selectors = [];
+    if (instagramSite) selectors.push('[data-focus-app-prompt]');
     // LinkedIn and Instagram link hashtags in posts to search pages, so only their search entry points are hidden.
     if (pref.search && linkedInSite) selectors.push('[role=search]', '[data-testid="typeahead-input"]');
     else if (pref.search && instagramSite) selectors.push('a[href="/explore/"]', 'a[href^="/explore/search"]');
@@ -63,10 +64,65 @@
     if (style.textContent !== rules) style.textContent = rules;
 
     if (!window.__focusInstalled) {
+        if (instagramSite) installInstagramAppPromptFilter();
         installScrollTracking();
         window.__focusInstalled = true;
     }
     window.__focusSetScrollLocked(scrollLocked);
+
+    function installInstagramAppPromptFilter() {
+        const controls = 'button, a, [role="button"], [role="link"]';
+        const posts = 'article, [role="article"]';
+        const marker = 'data-focus-app-prompt';
+        const landmarks = 'article, main, nav, header, form, [role="article"], [role="navigation"], [role="dialog"]';
+        const promptLabel = /^(?:use the app|open in (?:the )?app)$/i;
+        const normalize = text => (text || '').trim().replace(/\s+/g, ' ');
+
+        function inspect(control) {
+            if (control.closest(posts)) return;
+            if (![control.textContent, control.getAttribute('aria-label')].some(
+                    label => promptLabel.test(normalize(label)))) return;
+
+            // Hide the whole floating prompt when its only other control is the dismiss icon.
+            let target = control;
+            for (let node = control.parentElement; node && node !== document.body; node = node.parentElement) {
+                if (node.matches(landmarks)) break;
+                if (!['fixed', 'sticky'].includes(getComputedStyle(node).position)) continue;
+                const others = [...node.querySelectorAll(controls)].filter(other => other !== control);
+                if (!node.querySelector(landmarks) && others.length <= 1 && others.every(other =>
+                    other.matches('button, [role="button"]')
+                    && /^(?:close|dismiss)?$/i.test(normalize(other.getAttribute('aria-label') || other.textContent)))) {
+                    target = node;
+                }
+                break;
+            }
+            target.setAttribute(marker, '');
+        }
+
+        function scan(root) {
+            root.removeAttribute(marker);
+            root.querySelectorAll('[' + marker + ']').forEach(node => node.removeAttribute(marker));
+            if (root.closest(posts)) return;
+            if (root.matches(controls)) inspect(root);
+            root.querySelectorAll(controls).forEach(inspect);
+        }
+
+        scan(document.documentElement);
+        new MutationObserver(records => {
+            const roots = new Set();
+            for (const record of records) {
+                const element = record.target.nodeType === Node.TEXT_NODE ? record.target.parentElement : record.target;
+                if (!element?.isConnected) continue;
+                const enclosing = element.closest('[' + marker + ']') || element.closest(controls);
+                if (enclosing) roots.add(enclosing);
+                else for (const node of record.addedNodes) {
+                    if (node.nodeType === Node.ELEMENT_NODE && node.isConnected) roots.add(node);
+                }
+            }
+            roots.forEach(scan);
+        }).observe(document.documentElement, {subtree: true, childList: true, characterData: true,
+            attributes: true, attributeFilter: ['aria-label', 'role']});
+    }
 
     function installScrollTracking() {
         const bridge = window.FocusBridge;

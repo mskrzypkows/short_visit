@@ -196,6 +196,52 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         assertVerticalScrollBlocked(false);
     }
 
+    public void testInstagramHidesUseTheAppBanner() throws Exception {
+        loadFixture(SocialSite.INSTAGRAM, "instagram-app-prompt.json");
+        assertEquals("true", evaluate("""
+                const banner = document.querySelector('main + div [style*="position: fixed"]');
+                banner.querySelector('button') !== null && getComputedStyle(banner).display === 'none'
+                """));
+        assertEquals("true", evaluate("document.querySelector('nav header').getClientRects().length > 0"));
+        assertEquals("true", evaluate("document.querySelector('a[href=\"/explore/\"]').getClientRects().length > 0"));
+    }
+
+    public void testInstagramRecognizesRemountedAppPromptByLabel() throws Exception {
+        loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_FIXTURE);
+        evaluate("""
+                const panel = document.createElement('aside');
+                panel.style.position = 'sticky';
+                panel.innerHTML = '<div><span><a role="link"></a></span></div><button aria-label="Close"></button>';
+                document.body.prepend(panel);
+                const action = panel.querySelector('a');
+                """);
+        evaluate("action.setAttribute('aria-label', 'Open in app')");
+        assertEquals("true", evaluate("getComputedStyle(panel).display === 'none'"));
+        evaluate("action.setAttribute('aria-label', 'Profile')");
+        assertEquals("true", evaluate("panel.getClientRects().length > 0"));
+        evaluate("""
+                action.removeAttribute('aria-label');
+                action.innerHTML = '<span>Use the app</span>';
+                const home = document.createElement('a');
+                home.textContent = 'Home';
+                panel.append(home);
+                """);
+        assertEquals("true", evaluate("!action.getClientRects().length && home.getClientRects().length > 0"));
+        evaluate("document.querySelector('article').append(action)");
+        assertEquals("true", evaluate("action.getClientRects().length > 0"));
+    }
+
+    public void testInstagramFeedHeaderFollowsToolbarVisibility() throws Exception {
+        loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_FIXTURE);
+        String headerVisible = "document.querySelector('nav header').getClientRects().length > 0";
+        assertEquals("true", evaluate(headerVisible));
+        getInstrumentation().runOnMainSync(() -> browser.setTopStatusInset(24));
+        assertEquals("false", evaluate(headerVisible));
+        assertEquals("true", evaluate("document.querySelector('a[href=\"/explore/\"]').getClientRects().length > 0"));
+        getInstrumentation().runOnMainSync(() -> browser.setTopStatusInset(0));
+        assertEquals("true", evaluate(headerVisible));
+    }
+
     public void testInstagramHidesVideoPostsAndKeepsPhotoPostsVisible() throws Exception {
         JSONObject initial = loadFixture(SocialSite.INSTAGRAM, INSTAGRAM_FIXTURE);
         int videoPosts = initial.getInt("videoPosts");
