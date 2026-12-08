@@ -192,7 +192,9 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     private WindowInsets applyFeedInsets(WindowInsets windowInsets) {
         boolean edgeToEdgeFeed = !settingsOpen && !usage.isTimeLocked() && !isInMultiWindowMode();
-        SystemBars.Layout layout = systemBars.layout(windowInsets, edgeToEdgeFeed, settingsOpen);
+        // LinkedIn anchors its bottom controls to the WebView's edge when they reappear.
+        boolean padFeedBottom = pageSite == SocialSite.LINKEDIN;
+        SystemBars.Layout layout = systemBars.layout(windowInsets, edgeToEdgeFeed, settingsOpen, padFeedBottom);
         Insets padding = layout.padding();
         root.setPadding(padding.left, padding.top, padding.right, padding.bottom);
         collapsingHeader.setTopInset(layout.feedTopInset());

@@ -89,7 +89,7 @@ final class SystemBars {
         }
     }
 
-    Layout layout(WindowInsets windowInsets, boolean edgeToEdgeFeed, boolean includeKeyboard) {
+    Layout layout(WindowInsets windowInsets, boolean edgeToEdgeFeed, boolean includeKeyboard, boolean padFeedBottom) {
         int statusBars = WindowInsets.Type.statusBars();
         int navigationBars = WindowInsets.Type.navigationBars();
         int cutout = WindowInsets.Type.displayCutout();
@@ -115,7 +115,7 @@ final class SystemBars {
                     : safeInsets.top;
             padding = Insets.of(Math.max(padding.left, navigationButtons.left),
                     Math.max(top, navigationButtons.top), Math.max(padding.right, navigationButtons.right),
-                    padding.bottom);
+                    padFeedBottom && navigationBackdropVisible ? safeInsets.bottom : padding.bottom);
         }
         if (includeKeyboard) {
             appliedTypes |= WindowInsets.Type.ime();
@@ -151,7 +151,10 @@ final class SystemBars {
 
     void fadeNavigationBackdrop(boolean visible, boolean animate) {
         if (!EDGE_TO_EDGE || (animate && navigationBackdropVisible == visible)) return;
-        navigationBackdropVisible = visible;
+        if (navigationBackdropVisible != visible) {
+            navigationBackdropVisible = visible;
+            root.requestApplyInsets();
+        }
         if (navigationBackdropAnimator != null) navigationBackdropAnimator.cancel();
         float targetOpacity = visible ? 1f : 0f;
         if (!animate || navigationBackdropOpacity == targetOpacity) {
