@@ -21,18 +21,22 @@ The scroll counter measures downward movement in viewport heights. Scrolling bac
 - `SettingsPanel` builds the settings UI, while `SocialPreferences` reads and writes saved site and filter options.
 - `MenuIconDrawable` draws the menu icons.
 
-## Build in a cached Docker image
+## Build in Docker
 
-This repository does not include an Android SDK or Gradle wrapper. To build without downloading anything, use an Android SDK image that is already cached locally. The container needs JDK 17, Android SDK platform 35, build tools, and Gradle 8.11.1 or newer compatible with Android Gradle Plugin 8.9.2.
+This repository does not include an Android SDK or Gradle wrapper. The build runs in a Docker image
+built from `docker/android-build.Dockerfile`, which provides JDK 25, Android SDK platform 35,
+build tools 36.0.0, and Gradle 9.9.3 (Android Gradle Plugin 9.5.3).
 
-Build a signed release with the cached builder and signing volume:
+Build a signed release:
 
 ```sh
 ./scripts/build-social-focus.sh
 ```
 
-Set `ANDROID_BUILD_IMAGE` to override the default builder image. The build uses the existing
-`social-focus-gradle-cache` and `social-focus-android-home` volumes.
+The script builds or refreshes the builder image, and Gradle downloads the dependencies it needs.
+Set `ANDROID_BUILD_IMAGE` to override the default builder image name. Downloaded dependencies are
+kept in the `social-focus-gradle-cache` volume and the signing key in `social-focus-android-home`.
+Both volumes are created on the first build.
 
 ### Install the release on a phone
 
@@ -73,7 +77,7 @@ They check that **Hide all videos** hides a Facebook inline player and whole X v
 ordinary X posts visible, and restores the hidden content when switched off. The tests use isolated
 preferences and run without sign-ins.
 
-To build and test both APKs with the offline Docker builder, run:
+To build and test both APKs with the Docker builder, run:
 
 ```sh
 ./scripts/build-social-focus.sh assembleReleaseAndroidTest

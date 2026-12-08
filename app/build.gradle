@@ -3,8 +3,8 @@ plugins {
 }
 
 android {
-    namespace 'com.socialwrapper.focus'
-    compileSdk 35
+    namespace = 'com.socialwrapper.focus'
+    compileSdk = 35
 
     def signingDir = providers.gradleProperty('shortVisitSigningDir').orNull
     if (signingDir) {
@@ -19,15 +19,15 @@ android {
         buildTypes.release.signingConfig = signingConfigs.release
     }
 
-    testBuildType 'release'
+    testBuildType = 'release'
 
     defaultConfig {
-        applicationId 'com.socialwrapper.focus'
-        minSdk 23
-        targetSdk 35
-        versionCode 1
-        versionName '0.5.1'
-        testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+        applicationId = 'com.socialwrapper.focus'
+        minSdk = 23
+        targetSdk = 35
+        versionCode = 1
+        versionName = '0.6.0'
+        testInstrumentationRunner = 'android.test.InstrumentationTestRunner'
     }
 
     buildFeatures {
@@ -35,8 +35,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_25
+        targetCompatibility = JavaVersion.VERSION_25
     }
 }
 
@@ -47,8 +47,9 @@ androidComponents {
 }
 
 dependencies {
-    // The device provides these libraries. Keep offline builds independent of AndroidX Test downloads.
-    def platformLibraries = new File(android.sdkDirectory, "platforms/${android.compileSdkVersion}/optional")
-    androidTestCompileOnly files(new File(platformLibraries, 'android.test.base.jar'),
-            new File(platformLibraries, 'android.test.runner.jar'))
+    // The device provides these libraries.
+    def platformLibraries = androidComponents.sdkComponents.sdkDirectory
+            .map { it.dir("platforms/android-${android.compileSdk}/optional") }
+    androidTestCompileOnly files(platformLibraries.map { it.file('android.test.base.jar') },
+            platformLibraries.map { it.file('android.test.runner.jar') })
 }
