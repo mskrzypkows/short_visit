@@ -233,6 +233,10 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         menu.showAsDropDown(anchor, -dp(4), dp(2), Gravity.START);
     }
 
+    WebView browsingPage() {
+        return settingsOpen || usage.isTimeLocked() ? null : webView;
+    }
+
     abstract void capture(WebView page);
 
     final void addMenuItem(LinearLayout menuContent, PopupWindow menu, int iconKind,

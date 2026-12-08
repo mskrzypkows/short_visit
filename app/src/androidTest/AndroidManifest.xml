@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <instrumentation android:name="android.test.InstrumentationTestRunner"
+        android:targetPackage="com.socialwrapper.focus" />
+    <instrumentation android:name="com.socialwrapper.focus.CapturePageRunner"
+        android:targetPackage="com.socialwrapper.focus" />
     <application>
         <uses-library android:name="android.test.runner" />
     </application>

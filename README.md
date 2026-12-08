@@ -64,6 +64,18 @@ scroll position, capture time, and WebView version when available. Captures repl
 omit page scripts, media URLs, form values, and browser storage. They retain structural attributes
 such as site-provided test IDs. Use dedicated test accounts for captures you plan to share.
 
+### Capture a URL from the emulator
+
+With the persistent emulator running, build and install both APKs, open a page in Short Visit, and copy its snapshot to the local `snapshots/` directory:
+
+```sh
+./scripts/capture-social-focus.py --build 'https://www.instagram.com/' --selector 'article video'
+```
+
+Sign in inside Short Visit first for pages that require an account. The script preserves app data and uses the same snapshot writer as the menu action. It waits for the requested URL and optional CSS selector, then prints the absolute path of the new JSON. Use the site's final URL if it redirects to another path. Omit `--build` for repeated runs with the same APKs. Run `--help` for timeout, container, and output directory options.
+
+The Codex skill for this workflow is in [skills/capture-short-visit-page](skills/capture-short-visit-page/SKILL.md).
+
 ## Run the video filtering regression tests
 
 With an Android emulator or device connected to ADB, run:

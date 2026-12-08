@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
+import android.webkit.ValueCallback;
 import android.webkit.WebView;
 import android.widget.Toast;
 
@@ -32,26 +33,35 @@ public final class MainActivity extends SocialFocusActivity {
     private static final ExecutorService FILE_WRITER = Executors.newSingleThreadExecutor();
 
     private boolean captureInProgress;
-    private Runnable pendingCapture;
+    private ValueCallback<Boolean> pendingCapture;
+
+    interface SnapshotResult {
+        void finished(String filename, String error);
+    }
 
     @Override void capture(WebView page) {
+        capture(page, (filename, error) -> notifyUser(error != null ? error : "Saved to Downloads\n" + filename));
+    }
+
+    void capture(WebView page, SnapshotResult report) {
         if (captureInProgress || pendingCapture != null) {
-            notifyUser("A snapshot is already in progress");
+            report.finished(null, "A snapshot is already in progress");
             return;
         }
         String pageUrl = page.getUrl();
         Uri uri = pageUrl == null ? Uri.EMPTY : Uri.parse(pageUrl);
         SocialSite site = SocialSite.forHost(uri.getHost());
         if (site == null || !"https".equalsIgnoreCase(uri.getScheme())) {
-            notifyUser("Open an X, Facebook, Instagram, or LinkedIn page first");
+            report.finished(null, "Open an X, Facebook, Instagram, or LinkedIn page first");
             return;
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
-            pendingCapture = () -> {
-                if (pageUrl.equals(page.getUrl())) capture(page);
-                else notifyUser("The page changed. Try capturing it again.");
+            pendingCapture = granted -> {
+                if (!granted) report.finished(null, "Storage permission is required to save to Downloads");
+                else if (pageUrl.equals(page.getUrl())) capture(page, report);
+                else report.finished(null, "The page changed. Try capturing it again.");
             };
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORAGE_PERMISSION_REQUEST);
             return;
@@ -62,22 +72,22 @@ public final class MainActivity extends SocialFocusActivity {
             script = ScriptAsset.read(this, "capture-page.js");
         } catch (IOException error) {
             Log.w(TAG, "Could not read the capture script", error);
-            notifyUser("Could not start the snapshot");
+            report.finished(null, "Could not start the snapshot");
             return;
         }
 
         captureInProgress = true;
         page.evaluateJavascript(script, result -> {
             if (!pageUrl.equals(page.getUrl())) {
-                finishCapture("The page changed. Try capturing it again.");
+                finishCapture(report, null, "The page changed. Try capturing it again.");
             } else if (result == null || result.equals("null")) {
-                finishCapture("Could not capture this page. Wait for it to load and try again.");
+                finishCapture(report, null, "Could not capture this page. Wait for it to load and try again.");
             } else {
                 long capturedAt = System.currentTimeMillis();
                 PackageInfo webView = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                         ? WebView.getCurrentWebViewPackage() : null;
                 String webViewVersion = webView == null ? null : webView.versionName;
-                FILE_WRITER.execute(() -> saveCapture(result, site, uri.getHost(), capturedAt, webViewVersion));
+                FILE_WRITER.execute(() -> saveCapture(result, site, uri.getHost(), capturedAt, webViewVersion, report));
             }
         });
     }
@@ -85,17 +95,14 @@ public final class MainActivity extends SocialFocusActivity {
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode != STORAGE_PERMISSION_REQUEST) return;
-        Runnable capture = pendingCapture;
+        ValueCallback<Boolean> capture = pendingCapture;
         pendingCapture = null;
-        if (results.length == 0 || results[0] != PackageManager.PERMISSION_GRANTED) {
-            notifyUser("Storage permission is required to save to Downloads");
-        } else if (capture != null) {
-            capture.run();
-        }
+        if (capture != null) capture.onReceiveValue(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
     }
 
-    private void saveCapture(String result, SocialSite site, String host, long capturedAt, String webViewVersion) {
-        String message;
+    private void saveCapture(String result, SocialSite site, String host, long capturedAt, String webViewVersion,
+                             SnapshotResult report) {
+        String name;
         try {
             JSONObject snapshot = new JSONObject(result);
             if (!host.equalsIgnoreCase(snapshot.getString("hostname")) || snapshot.getString("html").isEmpty()) {
@@ -106,18 +113,17 @@ public final class MainActivity extends SocialFocusActivity {
             snapshot.put("service", siteName);
             snapshot.put("capturedAtEpochMs", capturedAt);
             snapshot.put("webViewVersion", webViewVersion == null ? JSONObject.NULL : webViewVersion);
-            String name = "short-visit-" + siteName + "-" + capturedAt + "-"
+            name = "short-visit-" + siteName + "-" + capturedAt + "-"
                     + UUID.randomUUID().toString().substring(0, 8) + ".json";
             byte[] data = snapshot.toString(2).getBytes(StandardCharsets.UTF_8);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) saveToDownloads(name, data);
             else saveToLegacyDownloads(name, data);
-            message = "Saved to Downloads\n" + name;
         } catch (IOException | JSONException | RuntimeException error) {
             Log.w(TAG, "Snapshot could not be saved", error);
-            message = "Could not save the snapshot to Downloads";
+            runOnUiThread(() -> finishCapture(report, null, "Could not save the snapshot to Downloads"));
+            return;
         }
-        String status = message;
-        runOnUiThread(() -> finishCapture(status));
+        runOnUiThread(() -> finishCapture(report, name, null));
     }
 
     private void saveToDownloads(String name, byte[] data) throws IOException {
@@ -164,9 +170,9 @@ public final class MainActivity extends SocialFocusActivity {
         }
     }
 
-    private void finishCapture(String message) {
+    private void finishCapture(SnapshotResult report, String name, String error) {
         captureInProgress = false;
-        notifyUser(message);
+        report.finished(name, error);
     }
 
     private void notifyUser(String message) {
