@@ -4,6 +4,18 @@ Short Visit is an Android app that opens X, Facebook, Instagram, and LinkedIn in
 
 Use **Reset [service] settings** in that service’s settings to restore its default limits and filters.
 
+## Installation
+
+Short Visit requires Android 6.0 or newer.
+
+1. On your phone, open the [latest release](https://github.com/mskrzypkows/short_visit/releases/latest) and download `app-release.apk`.
+2. Open the downloaded file. Android asks you to allow installation from this source.
+   Tap **Settings**, turn on **Allow from this source** for your browser or file manager, and go back.
+   On Android 6–7, enable **Unknown sources** in **Settings → Security** instead.
+3. Tap **Install**.
+
+To update, download and install the APK from the newer release. Your settings and usage are kept.
+
 ## Defaults
 
 - 50 screens of downward feed scrolling per service, resetting every hour
