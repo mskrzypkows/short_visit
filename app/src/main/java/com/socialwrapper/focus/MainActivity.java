@@ -19,7 +19,6 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
@@ -59,13 +58,8 @@ public final class MainActivity extends SocialFocusActivity {
         }
 
         String script;
-        try (InputStreamReader input = new InputStreamReader(
-                getAssets().open("capture-page.js"), StandardCharsets.UTF_8)) {
-            StringBuilder contents = new StringBuilder();
-            char[] buffer = new char[4096];
-            int count;
-            while ((count = input.read(buffer)) != -1) contents.append(buffer, 0, count);
-            script = contents.toString();
+        try {
+            script = ScriptAsset.read(this, "capture-page.js");
         } catch (IOException error) {
             Log.w(TAG, "Could not read the capture script", error);
             notifyUser("Could not start the snapshot");

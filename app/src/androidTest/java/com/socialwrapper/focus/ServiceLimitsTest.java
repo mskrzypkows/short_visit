@@ -5,6 +5,8 @@ import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.test.InstrumentationTestCase;
 
+import java.util.Calendar;
+
 @SuppressWarnings("deprecation")
 public final class ServiceLimitsTest extends InstrumentationTestCase {
     private Context context;
@@ -123,6 +125,60 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertEquals(2, usage.getScreenLimit());
         assertEquals(30, usage.getDailyMinutes());
         assertTrue(settings.filterEnabled("hideTrends"));
+    }
+
+    private static class TestClock extends UsageManager.Clock {
+        long wall;
+        long elapsed;
+
+        TestClock(int hour, int minute, int second) {
+            Calendar local = Calendar.getInstance();
+            local.set(2024, Calendar.JANUARY, 15, hour, minute, second);
+            local.set(Calendar.MILLISECOND, 0);
+            wall = local.getTimeInMillis();
+        }
+
+        @Override long wallMillis() { return wall; }
+        @Override long elapsedMillis() { return elapsed; }
+    }
+
+    private UsageManager startSession(TestClock clock) {
+        UsageManager session = new UsageManager(new UsageManager.Listener() {
+            @Override public void onUsageChanged() {}
+            @Override public void onTimeLimitReached() {}
+        }, clock);
+        session.selectSite(settings);
+        session.onResume(true);
+        return session;
+    }
+
+    public void testClockChangesDuringSession() throws Throwable {
+        runTestOnUiThread(() -> {
+            TestClock clock = new TestClock(12, 0, 0);
+            UsageManager session = startSession(clock);
+            try {
+                clock.wall += 3_600_000;
+                clock.elapsed += 2_000;
+                assertEquals(2_000L, session.getElapsedForegroundMillis());
+                clock.wall -= 7_200_000;
+                clock.elapsed += 3_000;
+                assertEquals(5_000L, session.getElapsedForegroundMillis());
+            } finally {
+                session.onPause();
+            }
+            assertEquals(5_000L, settings.forSite(settings.getSelectedSite()).getLong("used", -1));
+        });
+    }
+
+    public void testActiveSessionAcrossLocalMidnight() throws Throwable {
+        runTestOnUiThread(() -> {
+            TestClock clock = new TestClock(23, 59, 58);
+            UsageManager session = startSession(clock);
+            clock.wall += 5_000;
+            clock.elapsed += 5_000;
+            session.onPause();
+            assertEquals(3_000L, settings.forSite(settings.getSelectedSite()).getLong("used", -1));
+        });
     }
 
     public void testExpiredScrollWindowKeepsDailyTime() {

@@ -1,8 +1,5 @@
 package com.socialwrapper.focus;
 
-import android.animation.Animator;
-import android.animation.AnimatorListenerAdapter;
-import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -18,14 +15,11 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.animation.PathInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
-import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
@@ -37,8 +31,6 @@ import android.webkit.WebView;
 import java.util.Locale;
 
 abstract class SocialFocusActivity extends Activity implements SocialBrowser.PageListener {
-    private static final long HEADER_TRANSITION_MS = 200;
-
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SocialPreferences preferences;
     private UsageManager usage;
@@ -47,34 +39,17 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private LinearLayout root;
     private SystemBars systemBars;
     private SocialSite pageSite;
-    private LinearLayout header;
-    private FrameLayout headerSlot;
-    private FrameLayout feed;
+    private CollapsingHeader collapsingHeader;
     private TextView remaining;
     private TextView compactRemaining;
     private ScrollView settingsPanel;
     private int pageBackground;
     private int chromeBackground;
-    private int feedTopInset;
-    private int navigationScrollAnchor;
-    private boolean navigationDirectionTracked;
-    private int headerScrollAnchor;
-    private int headerSwipeDirection;
-    private float feedTouchStartX;
-    private float feedTouchStartY;
-    private boolean headerVisible = true;
-    private float headerReveal = 1f;
-    private ValueAnimator headerAnimator;
     private boolean settingsOpen;
     private AlertDialog advancedSettings;
     private boolean resumed;
     private boolean showingTimeLock;
     private boolean scrollNoticeVisible;
-    private boolean trackingHeaderScroll;
-    private boolean touchingFeed;
-    private boolean viewportScrolled;
-
-    private final Runnable settleHeader = this::updateHeaderVisibility;
     private final Runnable hideScrollNotice = () -> {
         scrollNoticeVisible = false;
         updateCounters();
@@ -110,8 +85,6 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         }
         usage.selectSite(preferences);
         buildInterface();
-        browser = new SocialBrowser(this, webView, preferences,
-                usage::recordScroll, () -> handler.post(this::showScrollLimitNotice), this);
         setContentView(root);
         Bundle history = saved == null ? null : saved.getBundle("browserHistory");
         if (usage.isTimeLocked()) showTimeLock();
@@ -149,7 +122,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
             root.setOnApplyWindowInsetsListener((view, windowInsets) -> applyFeedInsets(windowInsets));
         }
 
-        header = new LinearLayout(this);
+        LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(6), dp(12), dp(6));
         Button menuButton = button("☰");
@@ -162,36 +135,9 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         remaining.setEllipsize(android.text.TextUtils.TruncateAt.END);
         remaining.setPadding(dp(12), dp(8), 0, dp(8));
         header.addView(remaining, new LinearLayout.LayoutParams(0, -2, 1));
-        headerSlot = new FrameLayout(this);
-        headerSlot.addView(header, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-        root.addView(headerSlot, new LinearLayout.LayoutParams(-1, -2));
-
         webView = new WebView(this);
         webView.setBackgroundColor(getColor(R.color.surface));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        webView.setOnGenericMotionListener((view, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
-                if (!trackingHeaderScroll) beginHeaderTracking();
-                scheduleHeaderUpdate();
-            }
-            return false;
-        });
-        webView.setOnScrollChangeListener((view, x, y, oldX, oldY) -> {
-            if (y == oldY || !trackingHeaderScroll) return;
-            viewportScrolled = true;
-            updateNavigationBackdropForScroll(y);
-            headerScrollAnchor = headerVisible
-                    ? Math.min(headerScrollAnchor, y) : Math.max(headerScrollAnchor, y);
-            scheduleHeaderUpdate();
-        });
-        feed = new FrameLayout(this) {
-            @Override public boolean dispatchTouchEvent(MotionEvent event) {
-                trackFeedTouch(event);
-                return super.dispatchTouchEvent(event);
-            }
-        };
-        feed.addView(webView, new FrameLayout.LayoutParams(-1, -1, Gravity.BOTTOM));
-
         compactRemaining = label("", 12, true, getColor(R.color.primary_text));
         compactRemaining.setSingleLine(true);
         compactRemaining.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -200,12 +146,9 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         badge.setColor(getColor(R.color.badge));
         badge.setCornerRadius(dp(12));
         compactRemaining.setBackground(badge);
-        compactRemaining.setVisibility(View.GONE);
-        FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
-                -2, -2, Gravity.TOP | Gravity.END);
-        badgeParams.setMargins(dp(10), dp(6), dp(10), 0);
-        feed.addView(compactRemaining, badgeParams);
-        root.addView(feed, new LinearLayout.LayoutParams(-1, 0, 1));
+        browser = new SocialBrowser(this, webView, preferences,
+                usage::recordScroll, () -> handler.post(this::showScrollLimitNotice), this);
+        collapsingHeader = new CollapsingHeader(root, header, compactRemaining, webView, browser, usage, systemBars);
     }
 
     @Override public void onPageBackgroundChanged(int color) {
@@ -252,20 +195,8 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         SystemBars.Layout layout = systemBars.layout(windowInsets, edgeToEdgeFeed, settingsOpen);
         Insets padding = layout.padding();
         root.setPadding(padding.left, padding.top, padding.right, padding.bottom);
-        updateFeedTopInset(layout.feedTopInset());
+        collapsingHeader.setTopInset(layout.feedTopInset());
         return layout.remainingInsets();
-    }
-
-    private void updateFeedTopInset(int inset) {
-        if (feedTopInset == inset) return;
-        feedTopInset = inset;
-        headerSlot.setPadding(0, inset, 0, 0);
-        FrameLayout.LayoutParams badgeParams = (FrameLayout.LayoutParams) compactRemaining.getLayoutParams();
-        badgeParams.topMargin = inset + dp(6);
-        compactRemaining.setLayoutParams(badgeParams);
-        if (browser != null && (!headerVisible || headerAnimator != null)) {
-            browser.setTopStatusInset(inset);
-        }
     }
 
     private void updateSystemBars() {
@@ -273,168 +204,6 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         int statusBackground = settingsOpen || usage.isTimeLocked() || pageSite == null
                 ? Color.TRANSPARENT : pageSite.statusBarBackground;
         systemBars.update(statusBackground, isLightBackground(chromeBackground));
-    }
-
-    private void scheduleHeaderUpdate() {
-        if (!trackingHeaderScroll || touchingFeed) return;
-        handler.removeCallbacks(settleHeader);
-        handler.postDelayed(settleHeader, 120);
-    }
-
-    private void beginHeaderTracking() {
-        trackingHeaderScroll = true;
-        headerScrollAnchor = webView.getScrollY();
-        navigationScrollAnchor = headerScrollAnchor;
-        navigationDirectionTracked = false;
-        viewportScrolled = false;
-        headerSwipeDirection = 0;
-    }
-
-    private void trackFeedTouch(MotionEvent event) {
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN:
-                if (headerAnimator != null) headerAnimator.pause();
-                touchingFeed = true;
-                feedTouchStartX = event.getX();
-                feedTouchStartY = event.getY();
-                beginHeaderTracking();
-                handler.removeCallbacks(settleHeader);
-                break;
-            case MotionEvent.ACTION_POINTER_DOWN:
-                trackingHeaderScroll = false;
-                break;
-            case MotionEvent.ACTION_UP:
-                float dx = event.getX() - feedTouchStartX;
-                float dy = feedTouchStartY - event.getY();
-                if (trackingHeaderScroll && Math.abs(dy) >= dp(32) && Math.abs(dy) > Math.abs(dx)) {
-                    headerSwipeDirection = dy > 0 ? 1 : -1;
-                }
-                touchingFeed = false;
-                scheduleHeaderUpdate();
-                if (!trackingHeaderScroll) resumeHeaderAnimation();
-                break;
-            case MotionEvent.ACTION_CANCEL:
-                touchingFeed = false;
-                scheduleHeaderUpdate();
-                if (!trackingHeaderScroll) resumeHeaderAnimation();
-                break;
-        }
-    }
-
-    private void updateHeaderVisibility() {
-        trackingHeaderScroll = false;
-        if (settingsOpen || usage.isTimeLocked()) return;
-        int y = webView.getScrollY();
-        int delta = y - headerScrollAnchor;
-        int threshold = dp(16);
-        // A scrollable element inside the page can move without changing WebView's scroll position.
-        int direction = Math.abs(delta) >= threshold ? Integer.signum(delta) : headerSwipeDirection;
-        if (!navigationDirectionTracked && direction != 0) {
-            updateNavigationBackdropDirection(direction);
-        }
-        if (!headerVisible && (direction < 0 || (viewportScrolled && y <= 0))) {
-            setHeaderVisible(true, true);
-        } else if (headerVisible && direction > 0 && !usage.isScreensLocked()) {
-            setHeaderVisible(false, true);
-        } else {
-            resumeHeaderAnimation();
-        }
-    }
-
-    private void showHeader() {
-        handler.removeCallbacks(settleHeader);
-        trackingHeaderScroll = false;
-        setHeaderVisible(true, false);
-        systemBars.fadeNavigationBackdrop(true, false);
-    }
-
-    private void setHeaderVisible(boolean visible, boolean animate) {
-        if (headerVisible == visible && animate) return;
-        if (headerAnimator != null) {
-            ValueAnimator previous = headerAnimator;
-            headerAnimator = null;
-            previous.cancel();
-        }
-        headerVisible = visible;
-        float targetReveal = visible ? 1f : 0f;
-        int width = root.getWidth() - root.getPaddingLeft() - root.getPaddingRight();
-        int fullFeedHeight = feed.getHeight()
-                + (headerSlot.getVisibility() == View.VISIBLE ? headerSlot.getHeight() : 0);
-        if (!animate || width <= 0 || fullFeedHeight <= 0 || headerReveal == targetReveal) {
-            finishHeaderAnimation();
-            return;
-        }
-
-        browser.setTopStatusInset(feedTopInset);
-        header.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        int toolbarHeight = header.getMeasuredHeight();
-        int expandedHeight = toolbarHeight + feedTopInset;
-        setViewHeight(header, toolbarHeight);
-        // Keep Chromium's viewport fixed and bottom-aligned while the parent clips its top edge.
-        setViewHeight(webView, fullFeedHeight);
-        drawHeaderFrame(headerReveal, expandedHeight);
-        headerSlot.setVisibility(View.VISIBLE);
-        compactRemaining.setVisibility(View.VISIBLE);
-
-        headerAnimator = ValueAnimator.ofFloat(headerReveal, targetReveal);
-        headerAnimator.setDuration(HEADER_TRANSITION_MS);
-        headerAnimator.setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f));
-        headerAnimator.addUpdateListener(animation ->
-                drawHeaderFrame((float) animation.getAnimatedValue(), expandedHeight));
-        headerAnimator.addListener(new AnimatorListenerAdapter() {
-            @Override public void onAnimationEnd(Animator animation) {
-                if (headerAnimator != animation) return;
-                headerAnimator = null;
-                finishHeaderAnimation();
-            }
-        });
-        headerAnimator.start();
-    }
-
-    private void drawHeaderFrame(float reveal, int expandedHeight) {
-        headerReveal = reveal;
-        // Move only the feed's top edge; the weighted viewport still ends at the same bottom edge.
-        setViewHeight(headerSlot, Math.round(expandedHeight * reveal));
-        header.setAlpha(reveal);
-        compactRemaining.setAlpha(1f - reveal);
-    }
-
-    private void finishHeaderAnimation() {
-        headerReveal = headerVisible ? 1f : 0f;
-        headerSlot.setVisibility(headerVisible ? View.VISIBLE : View.GONE);
-        setViewHeight(headerSlot, ViewGroup.LayoutParams.WRAP_CONTENT);
-        setViewHeight(header, ViewGroup.LayoutParams.WRAP_CONTENT);
-        setViewHeight(webView, ViewGroup.LayoutParams.MATCH_PARENT);
-        header.setAlpha(1f);
-        compactRemaining.setAlpha(1f);
-        compactRemaining.setVisibility(headerVisible ? View.GONE : View.VISIBLE);
-        if (browser != null) browser.setTopStatusInset(headerVisible ? 0 : feedTopInset);
-    }
-
-    private void resumeHeaderAnimation() {
-        if (headerAnimator != null && headerAnimator.isPaused()) headerAnimator.resume();
-    }
-
-    private static void setViewHeight(View view, int height) {
-        ViewGroup.LayoutParams params = view.getLayoutParams();
-        if (params.height == height) return;
-        params.height = height;
-        view.setLayoutParams(params);
-    }
-
-    private void updateNavigationBackdropForScroll(int y) {
-        int delta = y - navigationScrollAnchor;
-        if (Math.abs(delta) < dp(12)) return;
-        navigationScrollAnchor = y;
-        navigationDirectionTracked = true;
-        updateNavigationBackdropDirection(Integer.signum(delta));
-    }
-
-    private void updateNavigationBackdropDirection(int direction) {
-        if (direction < 0 || !usage.isScreensLocked()) {
-            systemBars.fadeNavigationBackdrop(direction < 0, true);
-        }
     }
 
     private void showMenu(View anchor) {
@@ -497,7 +266,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         }
         closeSettings(false);
         activateSite(site);
-        showHeader();
+        collapsingHeader.show();
         if (usage.isTimeLocked()) showTimeLock();
         else browser.loadSite(site);
     }
@@ -516,8 +285,8 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         if (settingsOpen) return;
         settingsOpen = true;
         updateChromeBackground();
-        showHeader();
-        feed.setVisibility(View.GONE);
+        collapsingHeader.show();
+        collapsingHeader.setFeedVisible(false);
         usage.onPause();
         updateCounters();
         settingsPanel = SettingsPanel.create(this, preferences, usage, new SettingsPanel.Listener() {
@@ -556,7 +325,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
             root.removeView(settingsPanel);
         }
         settingsPanel = null;
-        feed.setVisibility(View.VISIBLE);
+        collapsingHeader.setFeedVisible(true);
         if (resumeTimer) {
             usage.onResume(resumed);
             if (usage.isTimeLocked()) showTimeLock();
@@ -569,7 +338,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         if (showingTimeLock) return;
         showingTimeLock = true;
         updateChromeBackground();
-        showHeader();
+        collapsingHeader.show();
         updateSystemBars();
         webView.loadDataWithBaseURL(null, lockHtml("Daily browsing time reached"), "text/html", "UTF-8", null);
     }
@@ -577,7 +346,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private void showScrollLimitNotice() {
         if (!usage.isScreensLocked() || scrollNoticeVisible) return;
         scrollNoticeVisible = true;
-        if (!headerVisible) {
+        if (!collapsingHeader.isVisible()) {
             Toast.makeText(this, "Feed scroll limit reached", Toast.LENGTH_SHORT).show();
         }
         updateCounters();
@@ -653,10 +422,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     @Override protected void onPause() {
         resumed = false;
-        touchingFeed = false;
-        trackingHeaderScroll = false;
-        handler.removeCallbacks(settleHeader);
-        setHeaderVisible(headerVisible, false);
+        collapsingHeader.onPause();
         if (usage != null) usage.onPause();
         super.onPause();
     }
@@ -664,7 +430,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     @Override public void onBackPressed() {
         if (settingsOpen) closeSettings(true);
         else if (!usage.isTimeLocked() && browser != null && browser.canGoBack()) {
-            showHeader();
+            collapsingHeader.show();
             browser.goBack();
         }
         else super.onBackPressed();
