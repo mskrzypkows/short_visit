@@ -21,7 +21,7 @@ import android.widget.TextView;
 final class SettingsPanel {
     interface Listener {
         void onFilterChanged();
-        void onColorSchemeChanged();
+        void onAdvancedSettings();
         void onResetSettings();
         void onClose();
     }
@@ -35,7 +35,6 @@ final class SettingsPanel {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(activity, 20), dp(activity, 12), dp(activity, 20), dp(activity, 28));
         panel.setBackgroundColor(activity.getColor(R.color.surface));
-        addColorScheme(activity, panel, preferences, listener);
         panel.addView(label(activity, preferences.getSelectedSite().displayName + " settings", 22, true, activity.getColor(R.color.primary_text)));
         panel.addView(label(activity, "Browsing time resets at local midnight.", 14, false, activity.getColor(R.color.secondary_text)));
         addScreenLimit(activity, panel, usage);
@@ -58,6 +57,9 @@ final class SettingsPanel {
                 })
                 .show());
         panel.addView(reset);
+        Button advanced = button(activity, "Advanced settings");
+        advanced.setOnClickListener(v -> listener.onAdvancedSettings());
+        panel.addView(advanced);
         Button done = button(activity, "Back to browsing");
         done.setOnClickListener(v -> listener.onClose());
         panel.addView(done);
@@ -66,8 +68,27 @@ final class SettingsPanel {
         return scroll;
     }
 
+    static AlertDialog showAdvanced(Activity activity, SocialPreferences preferences) {
+        LinearLayout panel = new LinearLayout(activity);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(activity, 24), 0, dp(activity, 24), dp(activity, 12));
+        addColorScheme(activity, panel, preferences);
+        Switch capture = toggle(activity, "Show Capture test snapshot in main menu",
+                preferences.isSnapshotCaptureEnabled());
+        capture.setMinHeight(dp(activity, 48));
+        capture.setOnCheckedChangeListener((button, checked) -> preferences.setSnapshotCaptureEnabled(checked));
+        panel.addView(capture);
+        ScrollView scroll = new ScrollView(activity);
+        scroll.addView(panel);
+        return new AlertDialog.Builder(activity)
+                .setTitle("Advanced settings")
+                .setView(scroll)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
     private static void addColorScheme(Activity activity, LinearLayout panel,
-                                       SocialPreferences preferences, Listener listener) {
+                                       SocialPreferences preferences) {
         Spinner spinner = new Spinner(activity);
         spinner.setId(View.generateViewId());
         TextView title = label(activity, "App color scheme", 18, true, activity.getColor(R.color.primary_text));
@@ -83,7 +104,7 @@ final class SettingsPanel {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) {
                 if (schemes[index] != preferences.getColorScheme()) {
                     preferences.setColorScheme(schemes[index]);
-                    listener.onColorSchemeChanged();
+                    activity.recreate();
                 }
             }
 

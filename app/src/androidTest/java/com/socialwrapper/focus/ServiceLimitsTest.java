@@ -56,6 +56,17 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         }
     }
 
+    public void testSnapshotMenuPreferenceIsGlobalAndPersists() {
+        assertFalse(settings.isSnapshotCaptureEnabled());
+        settings.setSnapshotCaptureEnabled(true);
+        select(SocialSite.X);
+        settings.resetServiceSettings();
+        settings = new SocialPreferences(context);
+        assertTrue(settings.isSnapshotCaptureEnabled());
+        settings.setSnapshotCaptureEnabled(false);
+        assertFalse(new SocialPreferences(context).isSnapshotCaptureEnabled());
+    }
+
     public void testMigrationAndIndependentLimitsSurviveSwitching() {
         assertEquals(SocialSite.FACEBOOK, settings.getSelectedSite());
         assertEquals(60, usage.getResetMinutes());

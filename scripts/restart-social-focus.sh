@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-container_name="${1:-social-focus-emulator}"
+container_name="${1:-${ANDROID17_CONTAINER_NAME:-social-focus-emulator-android17}}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-apk_path="$(dirname -- "$script_dir")/app/build/outputs/apk/debug/app-debug.apk"
+apk_path="$(dirname -- "$script_dir")/app/build/outputs/apk/release/app-release.apk"
 
 if ! docker container inspect "$container_name" >/dev/null 2>&1; then
     printf 'Container not found: %s\n' "$container_name" >&2
@@ -15,33 +15,24 @@ if [[ ! -f "$apk_path" ]]; then
     exit 1
 fi
 
-docker cp "$apk_path" "$container_name:/tmp/social-focus.apk" >/dev/null
+running="$(docker container inspect --format '{{.State.Running}}' "$container_name")"
+if [[ "$running" == true ]]; then
+    printf 'Restarting %s...\n' "$container_name"
+    # The legacy docker-android image leaves X11 sockets behind on restart.
+    if docker exec "$container_name" test -d /home/androidusr/docker-android; then
+        docker exec "$container_name" sh -ec '
+            pkill -x Xvfb || true
+            pkill -x openbox || true
+            sleep 1
+            rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
+        '
+    fi
+    docker restart -t 45 "$container_name" >/dev/null
+else
+    docker start "$container_name" >/dev/null
+fi
 
-printf 'Restarting %s...\n' "$container_name"
-docker exec "$container_name" sh -lc '
-    pkill -x Xvfb 2>/dev/null || true
-    pkill -x openbox 2>/dev/null || true
-    sleep 1
-    rm -f /tmp/.X0-lock /tmp/.X11-unix/X0
-'
-docker restart "$container_name" >/dev/null
-
-printf 'Waiting for Android to finish booting...\n'
-docker exec "$container_name" sh -lc '
-    set -e
-    timeout 300 adb wait-for-device
-    attempt=0
-    while [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" != "1" ]; do
-        attempt=$((attempt + 1))
-        if [ "$attempt" -ge 150 ]; then
-            echo "Android did not finish booting within five minutes." >&2
-            exit 1
-        fi
-        sleep 2
-    done
-    adb install -r /tmp/social-focus.apk
-    adb shell am start -W -n com.socialwrapper.focus/.MainActivity --ez resetDailyUsage true
-'
+"$script_dir/reinstall-social-focus.sh" "$container_name" --reset-daily-usage
 
 host_port="$(docker port "$container_name" 6080/tcp | head -n 1 | awk -F: '{print $NF}')"
 printf 'Daily usage reset. Open http://localhost:%s/vnc.html?autoconnect=true&resize=remote to use the app.\n' "${host_port:-6080}"

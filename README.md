@@ -1,6 +1,6 @@
 # Short Visit
 
-Short Visit is an Android app that opens X, Facebook, and Instagram in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters. **App color scheme** applies across all services. Choose **Light**, **Dark**, or **Follow system** (the default).
+Short Visit is an Android app that opens X, Facebook, and Instagram in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters. Under **Advanced settings**, **App color scheme** applies across all services. Choose **Light**, **Dark**, or **Follow system** (the default).
 
 Use **Reset [service] settings** in that service’s settings to restore its default limits and filters.
 
@@ -15,7 +15,7 @@ The scroll counter measures downward movement in viewport heights. Scrolling bac
 
 ## Code structure
 
-- `SocialFocusActivity` wires the screen and lifecycle together for both builds.
+- `SocialFocusActivity` wires the screen and lifecycle together for the release app.
 - `SocialBrowser` configures the WebView, external-link handling, feed filters, and scroll bridge.
 - `UsageManager` owns daily usage, limits, persistence, and foreground timing.
 - `SettingsPanel` builds the settings UI, while `SocialPreferences` reads and writes saved site and filter options.
@@ -25,38 +25,31 @@ The scroll counter measures downward movement in viewport heights. Scrolling bac
 
 This repository does not include an Android SDK or Gradle wrapper. To build without downloading anything, use an Android SDK image that is already cached locally. The container needs JDK 17, Android SDK platform 35, build tools, and Gradle 8.11.1 or newer compatible with Android Gradle Plugin 8.9.2.
 
+Build a signed release with the cached builder and signing volume:
+
 ```sh
-docker run --rm --pull=never \
-  -v "$PWD:/workspace" \
-  -w /workspace \
-  --network=none \
-  "$ANDROID_BUILD_IMAGE" \
-  gradle --offline --no-daemon assembleDebug
+./scripts/build-social-focus.sh
 ```
 
-Set `ANDROID_BUILD_IMAGE` to the name or ID of a suitable image that is already present locally. The build will fail in offline mode if the image's Gradle cache does not contain the Android Gradle Plugin and its dependencies.
-
-The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+Set `ANDROID_BUILD_IMAGE` to override the default builder image. The build uses the existing
+`social-focus-gradle-cache` and `social-focus-android-home` volumes.
 
 ### Install the release on a phone
 
-Run `./scripts/build-social-focus.sh` with the cached builder and volumes described below.
-The script builds both variants and verifies the release signature. Copy
+The build script verifies the release signature. Copy
 `app/build/outputs/apk/release/app-release.apk` to the phone and open it to install.
 The minimum supported version is Android 6.0.
 
 The script creates a dedicated release key on the first build. Back up the
 `short-visit-release` directory in the `social-focus-android-home` volume securely.
-Android requires the same signing key for future updates. The debug build uses the
+Android requires the same signing key for future updates. Older debug installations use the
 same package name with a different key, so switching from debug to release requires
 uninstalling the debug app, which erases its local data.
 
 ## Capture WebView test snapshots
 
-The `assembleDebug` APK includes snapshot capture under the usual **Short Visit** app name and
-package. Reinstall it in place with `adb install -r app/build/outputs/apk/debug/app-debug.apk` or
-the emulator reinstall script below. An update signed with the same key preserves app data and sign-ins.
-The `assembleRelease` build excludes the capture action and script.
+In **Menu → Settings → Advanced settings**, turn on **Show Capture test snapshot in main menu**.
+This app-wide setting is off by default. Return to browsing to use the action.
 
 Open the X, Facebook, or Instagram page you want to test, wait for the desired content to appear,
 and select **Menu → Capture test snapshot**. On Android 6–9, grant storage permission when prompted.
@@ -72,7 +65,7 @@ such as site-provided test IDs. Use dedicated test accounts for captures you pla
 With an Android emulator or device connected to ADB, run:
 
 ```sh
-gradle :app:connectedDebugAndroidTest
+gradle -PshortVisitSigningDir=/path/to/short-visit-release :app:connectedReleaseAndroidTest
 ```
 
 The tests replay saved Facebook and X home feeds in the Android WebView with network loading disabled.
@@ -80,10 +73,10 @@ They check that **Hide all videos** hides a Facebook inline player and whole X v
 ordinary X posts visible, and restores the hidden content when switched off. The tests use isolated
 preferences and run without sign-ins.
 
-For offline Docker builds, use `assembleDebug assembleDebugAndroidTest` in the same builder as
-above, then run:
+To build and test both APKs with the offline Docker builder, run:
 
 ```sh
+./scripts/build-social-focus.sh assembleReleaseAndroidTest
 ./scripts/test-social-focus.sh
 ```
 
@@ -102,15 +95,15 @@ To install the existing APK and relaunch Short Visit inside the running emulator
 ./scripts/reinstall-social-focus.sh
 ```
 
-The script defaults to `social-focus-emulator`. Pass a container name as the first argument to choose a different target. The reinstall preserves app data and daily usage.
+The emulator scripts default to `social-focus-emulator-android17`. Set `ANDROID17_CONTAINER_NAME` to choose another default, or pass a container name to reinstall, restart, or rebuild. The reinstall preserves app data and daily usage.
 
-To build both debug and release APKs and install the debug APK on the Android 17 emulator, run:
+To build and install the release APK on the Android 17 emulator, run:
 
 ```sh
 ./scripts/rebuild-social-focus.sh
 ```
 
-The script uses `localhost/social-focus-android-builder:local` by default; override it with `ANDROID_BUILD_IMAGE` if needed. It defaults to the `social-focus-emulator` container. Pass a different container name as the first argument if needed. It resets daily usage when it launches the app.
+The rebuild script replaces the `social-focus-emulator-android17` container and reuses its Android data volume. It installs the release APK, resets Short Visit’s daily usage, and prints the browser URL once the app launches. The default browser port is 6081. Set `ANDROID_BUILD_IMAGE` to override the default APK builder, `localhost/social-focus-android-builder:local`.
 
 ## Android 17 emulator in Docker
 
@@ -125,7 +118,9 @@ The image is built from the already-pulled `ghcr.io/cirruslabs/android-sdk:36` b
 The first build needs network access from Docker to fetch Ubuntu packages and Google SDK components and to accept the Android SDK licenses. Android data, including the emulator's app and account state, persists in the `social-focus-android17-data` volume. To restart the emulator and reset the app's daily usage, run:
 
 ```sh
-./scripts/restart-social-focus.sh social-focus-emulator-android17
+./scripts/restart-social-focus.sh
 ```
+
+Restart uses the image already attached to the container. After changing the emulator Dockerfile or entrypoint, run `./scripts/rebuild-social-focus.sh` once to apply those changes to your existing emulator.
 
 To inspect the image contents before building, review `docker/android17-emulator.Dockerfile` and `docker/android17-emulator-entrypoint.sh`.

@@ -26,7 +26,7 @@ if ! docker volume inspect "$android_home_volume" >/dev/null 2>&1; then
 fi
 
 cd "$repo_dir"
-echo 'Building debug and release APKs offline...'
+echo 'Building the release APK offline...'
 docker run --rm --pull=never \
     -v "$repo_dir:/workspace" \
     -v "$gradle_cache_volume:/root/.gradle" \
@@ -51,7 +51,7 @@ docker run --rm --pull=never \
         ) 9>/root/.android/short-visit-release.lock
 
         gradle --offline --no-daemon "-Pandroid.aapt2FromMavenOverride=$1" \
-            "-PshortVisitSigningDir=$key_dir" assembleDebug assembleRelease
+            "-PshortVisitSigningDir=$key_dir" assembleRelease "${@:2}"
         apk=app/build/outputs/apk/release/app-release.apk
         "$(dirname "$1")/apksigner" verify --verbose "$apk"
-    ' bash "$aapt2_path"
+    ' bash "$aapt2_path" "$@"

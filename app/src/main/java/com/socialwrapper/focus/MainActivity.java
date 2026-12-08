@@ -11,8 +11,6 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.util.Log;
 import android.webkit.WebView;
-import android.widget.LinearLayout;
-import android.widget.PopupWindow;
 import android.widget.Toast;
 
 import org.json.JSONException;
@@ -37,11 +35,7 @@ public final class MainActivity extends SocialFocusActivity {
     private boolean captureInProgress;
     private Runnable pendingCapture;
 
-    @Override void addPageMenuItems(LinearLayout content, PopupWindow menu, WebView page) {
-        addMenuItem(content, menu, 3, "Capture test snapshot", false, () -> capture(page));
-    }
-
-    private void capture(WebView page) {
+    @Override void capture(WebView page) {
         if (captureInProgress || pendingCapture != null) {
             notifyUser("A snapshot is already in progress");
             return;

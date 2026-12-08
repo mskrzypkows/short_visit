@@ -59,6 +59,14 @@ final class SocialPreferences {
         global.edit().putString("colorScheme", scheme.name()).apply();
     }
 
+    boolean isSnapshotCaptureEnabled() {
+        return global.getBoolean("snapshotCaptureEnabled", false);
+    }
+
+    void setSnapshotCaptureEnabled(boolean enabled) {
+        global.edit().putBoolean("snapshotCaptureEnabled", enabled).apply();
+    }
+
     SharedPreferences forSite(SocialSite site) {
         return context.getSharedPreferences("social_focus_" + site.id, Context.MODE_PRIVATE);
     }

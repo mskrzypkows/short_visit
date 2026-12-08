@@ -4,11 +4,11 @@ set -euo pipefail
 image_name="${ANDROID17_IMAGE_NAME:-social-focus-android17:local}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 apk_dir="$(dirname -- "$script_dir")/app/build/outputs/apk"
-app_apk="$apk_dir/debug/app-debug.apk"
-test_apk="$apk_dir/androidTest/debug/app-debug-androidTest.apk"
+app_apk="$apk_dir/release/app-release.apk"
+test_apk="$apk_dir/androidTest/release/app-release-androidTest.apk"
 
 if [[ ! -f "$app_apk" || ! -f "$test_apk" ]]; then
-    printf '%s\n' 'Build the APKs first with gradle assembleDebug assembleDebugAndroidTest.' >&2
+    printf '%s\n' 'Build the APKs first with ./scripts/build-social-focus.sh assembleReleaseAndroidTest.' >&2
     exit 1
 fi
 

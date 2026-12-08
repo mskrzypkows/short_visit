@@ -4,6 +4,7 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
@@ -65,6 +66,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private float headerReveal = 1f;
     private ValueAnimator headerAnimator;
     private boolean settingsOpen;
+    private AlertDialog advancedSettings;
     private boolean resumed;
     private boolean showingTimeLock;
     private boolean scrollNoticeVisible;
@@ -116,13 +118,17 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         else if (history == null || webView.restoreState(history) == null) {
             browser.loadSite(preferences.getSelectedSite());
         }
-        if (saved != null && saved.getBoolean("settingsOpen")) openSettings();
+        if (saved != null && saved.getBoolean("settingsOpen")) {
+            openSettings();
+            if (saved.getBoolean("advancedSettingsOpen")) openAdvancedSettings();
+        }
         updateCounters();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("settingsOpen", settingsOpen);
+        out.putBoolean("advancedSettingsOpen", advancedSettings != null && advancedSettings.isShowing());
         if (!showingTimeLock) {
             Bundle history = new Bundle();
             if (webView.saveState(history) != null) out.putBundle("browserHistory", history);
@@ -452,11 +458,13 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         dividerParams.setMargins(dp(14), dp(4), dp(14), dp(4));
         content.addView(divider, dividerParams);
         addMenuItem(content, menu, 3, "Settings", false, this::openSettings);
-        if (!settingsOpen && !usage.isTimeLocked()) addPageMenuItems(content, menu, webView);
+        if (!settingsOpen && !usage.isTimeLocked() && preferences.isSnapshotCaptureEnabled()) {
+            addMenuItem(content, menu, 3, "Capture test snapshot", false, () -> capture(webView));
+        }
         menu.showAsDropDown(anchor, -dp(4), dp(2), Gravity.START);
     }
 
-    void addPageMenuItems(LinearLayout content, PopupWindow menu, WebView page) {}
+    abstract void capture(WebView page);
 
     final void addMenuItem(LinearLayout menuContent, PopupWindow menu, int iconKind,
                            String title, boolean selected, Runnable action) {
@@ -513,7 +521,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         usage.onPause();
         updateCounters();
         settingsPanel = SettingsPanel.create(this, preferences, usage, new SettingsPanel.Listener() {
-            @Override public void onColorSchemeChanged() { recreate(); }
+            @Override public void onAdvancedSettings() { openAdvancedSettings(); }
             @Override public void onFilterChanged() { browser.injectFilters(); }
             @Override public void onResetSettings() {
                 preferences.resetServiceSettings();
@@ -526,6 +534,16 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         });
         root.addView(settingsPanel, new LinearLayout.LayoutParams(-1, 0, 1));
         updateSystemBars();
+    }
+
+    private void openAdvancedSettings() {
+        advancedSettings = SettingsPanel.showAdvanced(this, preferences);
+        advancedSettings.setOnDismissListener(dialog -> advancedSettings = null);
+    }
+
+    @Override protected void onDestroy() {
+        if (advancedSettings != null) advancedSettings.dismiss();
+        super.onDestroy();
     }
 
     private void closeSettings(boolean resumeTimer) {
