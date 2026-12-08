@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Short Visit icon" width="128">
+</p>
+
 # Short Visit
 
 Short Visit is an Android app that opens X, Facebook, Instagram, and LinkedIn in a standalone WebView. Each service has its own content filters, feed-scroll allowance, and foreground-use timer. Open a service and choose **Menu → Settings** to edit its limits and filters. Under **Advanced settings**, **App color scheme** applies across all services. Choose **Light**, **Dark**, or **Follow system** (the default).
