@@ -220,6 +220,16 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         evaluate("action.setAttribute('aria-label', 'Profile')");
         assertEquals("true", evaluate("panel.getClientRects().length > 0"));
         evaluate("""
+                panel.querySelector('button').setAttribute('aria-label', 'Zamknij');
+                action.textContent = 'Użyj aplikacji';
+                """);
+        assertEquals("true", evaluate("getComputedStyle(panel).display === 'none'"));
+        evaluate("""
+                action.textContent = '';
+                action.setAttribute('aria-label', 'Użyj aplikacji');
+                """);
+        assertEquals("true", evaluate("getComputedStyle(panel).display === 'none'"));
+        evaluate("""
                 action.removeAttribute('aria-label');
                 action.innerHTML = '<span>Use the app</span>';
                 const home = document.createElement('a');

@@ -75,7 +75,7 @@
         const posts = 'article, [role="article"]';
         const marker = 'data-focus-app-prompt';
         const landmarks = 'article, main, nav, header, form, [role="article"], [role="navigation"], [role="dialog"]';
-        const promptLabel = /^(?:use the app|open in (?:the )?app)$/i;
+        const promptLabel = /^(?:use the app|open in (?:the )?app|użyj aplikacji)$/i;
         const normalize = text => (text || '').trim().replace(/\s+/g, ' ');
 
         function inspect(control) {
@@ -91,7 +91,7 @@
                 const others = [...node.querySelectorAll(controls)].filter(other => other !== control);
                 if (!node.querySelector(landmarks) && others.length <= 1 && others.every(other =>
                     other.matches('button, [role="button"]')
-                    && /^(?:close|dismiss)?$/i.test(normalize(other.getAttribute('aria-label') || other.textContent)))) {
+                    && /^(?:close|dismiss|zamknij)?$/i.test(normalize(other.getAttribute('aria-label') || other.textContent)))) {
                     target = node;
                 }
                 break;
