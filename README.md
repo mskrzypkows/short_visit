@@ -143,7 +143,7 @@ To install the existing APK and relaunch Short Visit inside the running emulator
 ./scripts/reinstall-social-focus.sh
 ```
 
-The emulator scripts default to `social-focus-emulator-android17`. Set `ANDROID17_CONTAINER_NAME` to choose another default, or pass a container name to reinstall, restart, or rebuild. The reinstall preserves app data and daily usage.
+The emulator scripts default to `social-focus-emulator-android17`. Set `ANDROID17_CONTAINER_NAME` to choose another default, or pass a container name to reinstall, stop, restart, or rebuild. The reinstall preserves app data and daily usage.
 
 To build and install the release APK on the Android 17 emulator, run:
 
@@ -164,7 +164,15 @@ Build the release APK before starting the interactive Android 17 emulator.
 
 The image is built from the already-pulled `ghcr.io/cirruslabs/android-sdk:36` base. Its Dockerfile installs the Android 17 API 37.0 Google Play system image and the VNC packages, then exposes noVNC on `http://localhost:6081`. The container receives `/dev/kvm` for CPU acceleration; rendering uses software graphics. The browser port is bound to localhost, and the script does not use `--privileged` or mount host files. It does not accept Android SDK licenses automatically; if Google requires a license that is not already present in the base image, the build will stop for manual handling.
 
-The first build needs network access from Docker to fetch Ubuntu packages and Google SDK components and to accept the Android SDK licenses. Android data, including the emulator's app and account state, persists in the `social-focus-android17-data` volume. To restart the emulator and reset the app's daily usage, run:
+The first build needs network access from Docker to fetch Ubuntu packages and Google SDK components and to accept the Android SDK licenses. Android data, including the emulator's app and account state, persists in the `social-focus-android17-data` volume.
+
+To stop the emulator, run:
+
+```sh
+./scripts/stop-social-focus.sh
+```
+
+To restart the emulator and reset the app's daily usage, run:
 
 ```sh
 ./scripts/restart-social-focus.sh
