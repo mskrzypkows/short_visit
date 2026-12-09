@@ -22,6 +22,7 @@ final class SettingsPanel {
     interface Listener {
         void onFilterChanged();
         void onAdvancedSettings();
+        void onCheckForUpdates();
         void onResetSettings();
         void onClose();
     }
@@ -66,6 +67,9 @@ final class SettingsPanel {
         done.setOnClickListener(v -> listener.onClose());
         panel.addView(done);
         panel.addView(label(activity, "Version " + BuildConfig.VERSION_NAME, 14, false, activity.getColor(R.color.secondary_text)));
+        Button checkForUpdates = button(activity, "Check for updates");
+        checkForUpdates.setOnClickListener(v -> listener.onCheckForUpdates());
+        panel.addView(checkForUpdates);
         scroll.addView(panel);
         return scroll;
     }

@@ -38,7 +38,7 @@ def capture(args):
     if args.build:
         subprocess.run([ROOT / "scripts/build-social-focus.sh", "assembleReleaseAndroidTest"],
                        check=True, stdout=sys.stderr)
-    apks = [APKS / "release/app-release.apk", APKS / "androidTest/release/app-release-androidTest.apk"]
+    apks = [APKS / "release/short-visit.apk", APKS / "androidTest/release/app-release-androidTest.apk"]
     if not all(apk.is_file() for apk in apks):
         raise ValueError("Missing APKs. Run this command with --build.")
 

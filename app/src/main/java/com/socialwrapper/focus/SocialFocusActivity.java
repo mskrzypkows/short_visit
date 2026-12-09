@@ -33,6 +33,7 @@ import java.util.Locale;
 abstract class SocialFocusActivity extends Activity implements SocialBrowser.PageListener {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SocialPreferences preferences;
+    private ReleaseUpdates releaseUpdates;
     private UsageManager usage;
     private SocialBrowser browser;
     private WebView webView;
@@ -69,6 +70,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        releaseUpdates = new ReleaseUpdates(this);
         pageBackground = chromeBackground = getColor(R.color.surface);
         usage = new UsageManager(new UsageManager.Listener() {
             @Override public void onUsageChanged() { updateCounters(); }
@@ -297,6 +299,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         updateCounters();
         settingsPanel = SettingsPanel.create(this, preferences, usage, new SettingsPanel.Listener() {
             @Override public void onAdvancedSettings() { openAdvancedSettings(); }
+            @Override public void onCheckForUpdates() { releaseUpdates.checkNow(); }
             @Override public void onFilterChanged() { browser.injectFilters(); }
             @Override public void onResetSettings() {
                 preferences.resetServiceSettings();
@@ -318,6 +321,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     @Override protected void onDestroy() {
         if (advancedSettings != null) advancedSettings.dismiss();
+        releaseUpdates.dismissPrompt();
         super.onDestroy();
     }
 
@@ -424,10 +428,12 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         usage.onResume(!settingsOpen);
         if (usage.isTimeLocked()) showTimeLock();
         else updateSystemBars();
+        releaseUpdates.onResume();
     }
 
     @Override protected void onPause() {
         resumed = false;
+        releaseUpdates.onPause();
         collapsingHeader.onPause();
         if (usage != null) usage.onPause();
         super.onPause();

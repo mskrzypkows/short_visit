@@ -41,6 +41,6 @@ docker run --rm \
         ) 9>/root/.android/short-visit-release.lock
 
         gradle --no-daemon "-PshortVisitSigningDir=$key_dir" assembleRelease "${@:2}"
-        apk=app/build/outputs/apk/release/app-release.apk
+        apk=app/build/outputs/apk/release/short-visit.apk
         "$1/apksigner" verify --verbose "$apk"
     ' bash "$build_tools_dir" "$@"

@@ -6,7 +6,7 @@ repo_dir="$(dirname -- "$script_dir")"
 image_name="${ANDROID17_IMAGE_NAME:-social-focus-android17:local}"
 container_name="${ANDROID17_CONTAINER_NAME:-social-focus-emulator-android17}"
 host_port="${ANDROID17_WEB_PORT:-6081}"
-apk_path="$repo_dir/app/build/outputs/apk/release/app-release.apk"
+apk_path="$repo_dir/app/build/outputs/apk/release/short-visit.apk"
 
 if ! docker info >/dev/null 2>&1; then
     echo 'Docker/Podman is unavailable.' >&2

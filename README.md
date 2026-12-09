@@ -20,13 +20,17 @@ Use **Reset [service] settings** in that service’s settings to restore its def
 
 Short Visit requires Android 6.0 or newer.
 
-1. On your phone, open the [latest release](https://github.com/mskrzypkows/short_visit/releases/latest) and download `app-release.apk`.
+1. On your phone, open the [latest release](https://github.com/mskrzypkows/short_visit/releases/latest)
+   and download `short-visit.apk`.
 2. Open the downloaded file. Android asks you to allow installation from this source.
    Tap **Settings**, turn on **Allow from this source** for your browser or file manager, and go back.
    On Android 6–7, enable **Unknown sources** in **Settings → Security** instead.
 3. Tap **Install**.
 
-To update, download and install the APK from the newer release. Your settings and usage are kept.
+Short Visit checks for updates on GitHub when opened, at most once every 24 hours. You can also
+choose **Menu → Settings → Check for updates** at any time. When an update is available, tap
+**Download APK**, open the downloaded file, and confirm the update in Android. Your settings and
+usage are kept. Use the installation steps above to install the first release with update checking.
 
 ## Defaults
 
@@ -67,12 +71,14 @@ Both volumes are created on the first build.
 ### Install the release on a phone
 
 The build script verifies the release signature. Copy
-`app/build/outputs/apk/release/app-release.apk` to the phone and open it to install.
+`app/build/outputs/apk/release/short-visit.apk` to the phone and open it to install.
 The minimum supported version is Android 6.0.
 
 The script creates a dedicated release key on the first build. Back up the
 `short-visit-release` directory in the `social-focus-android-home` volume securely.
-Android requires the same signing key for future updates. Older debug installations use the
+For each GitHub release, increase `versionCode`, use a three-part `versionName` such as `0.8.4`,
+and publish the signed `short-visit.apk` with the matching tag `v0.8.4`. Android requires the same
+signing key for future updates. Older debug installations use the
 same package name with a different key, so switching from debug to release requires
 uninstalling the debug app, which erases its local data.
 

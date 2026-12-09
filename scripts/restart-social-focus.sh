@@ -3,7 +3,7 @@ set -euo pipefail
 
 container_name="${1:-${ANDROID17_CONTAINER_NAME:-social-focus-emulator-android17}}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-apk_path="$(dirname -- "$script_dir")/app/build/outputs/apk/release/app-release.apk"
+apk_path="$(dirname -- "$script_dir")/app/build/outputs/apk/release/short-visit.apk"
 
 if ! docker container inspect "$container_name" >/dev/null 2>&1; then
     printf 'Container not found: %s\n' "$container_name" >&2

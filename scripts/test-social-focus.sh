@@ -4,7 +4,7 @@ set -euo pipefail
 image_name="${ANDROID17_IMAGE_NAME:-social-focus-android17:local}"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 apk_dir="$(dirname -- "$script_dir")/app/build/outputs/apk"
-app_apk="$apk_dir/release/app-release.apk"
+app_apk="$apk_dir/release/short-visit.apk"
 test_apk="$apk_dir/androidTest/release/app-release-androidTest.apk"
 
 if [[ ! -f "$app_apk" || ! -f "$test_apk" ]]; then
