@@ -8,6 +8,14 @@ Short Visit is an Android app that opens X, Facebook, Instagram, and LinkedIn in
 
 Use **Reset [service] settings** in that service’s settings to restore its default limits and filters.
 
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/x-feed.jpg" alt="X feed with the remaining browsing time and feed screens shown at the top" width="230">
+  <img src="docs/screenshots/service-menu.jpg" alt="Menu for switching between X, Facebook, Instagram, and LinkedIn or opening Settings" width="230">
+  <img src="docs/screenshots/x-settings.jpg" alt="X settings showing feed limits, daily browsing time, and content filters" width="230">
+</p>
+
 ## Installation
 
 Short Visit requires Android 6.0 or newer.
