@@ -3,13 +3,28 @@ package com.socialwrapper.focus;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.Locale;
+
 final class SocialPreferences {
     enum ColorScheme {
-        SYSTEM("Follow system"), LIGHT("Light"), DARK("Dark");
+        SYSTEM(R.string.follow_system), LIGHT(R.string.color_light), DARK(R.string.color_dark);
 
-        final String label;
-        ColorScheme(String label) { this.label = label; }
-        @Override public String toString() { return label; }
+        final int label;
+        ColorScheme(int label) { this.label = label; }
+    }
+
+    enum AppLanguage {
+        SYSTEM(R.string.follow_system), ENGLISH(R.string.language_english), POLISH(R.string.language_polish);
+
+        private static final Locale POLISH_LOCALE = Locale.forLanguageTag("pl");
+
+        final int label;
+        AppLanguage(int label) { this.label = label; }
+
+        Locale resolve(Locale systemLocale) {
+            return this == POLISH || (this == SYSTEM && POLISH_LOCALE.getLanguage().equals(systemLocale.getLanguage()))
+                    ? POLISH_LOCALE : Locale.ENGLISH;
+        }
     }
 
     private final Context context;
@@ -57,6 +72,18 @@ final class SocialPreferences {
 
     void setColorScheme(ColorScheme scheme) {
         global.edit().putString("colorScheme", scheme.name()).apply();
+    }
+
+    AppLanguage getAppLanguage() {
+        String saved = global.getString("appLanguage", AppLanguage.SYSTEM.name());
+        for (AppLanguage language : AppLanguage.values()) {
+            if (language.name().equals(saved)) return language;
+        }
+        return AppLanguage.SYSTEM;
+    }
+
+    void setAppLanguage(AppLanguage language) {
+        global.edit().putString("appLanguage", language.name()).apply();
     }
 
     boolean isSnapshotCaptureEnabled() {

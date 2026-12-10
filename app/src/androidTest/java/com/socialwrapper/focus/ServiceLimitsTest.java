@@ -3,9 +3,11 @@ package com.socialwrapper.focus;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
 import android.test.InstrumentationTestCase;
 
 import java.util.Calendar;
+import java.util.Locale;
 
 @SuppressWarnings("deprecation")
 public final class ServiceLimitsTest extends InstrumentationTestCase {
@@ -67,6 +69,37 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertTrue(settings.isSnapshotCaptureEnabled());
         settings.setSnapshotCaptureEnabled(false);
         assertFalse(new SocialPreferences(context).isSnapshotCaptureEnabled());
+    }
+
+    public void testAppLanguageFollowsPolishSystemAndFallsBackToEnglish() {
+        Locale polish = Locale.forLanguageTag("pl");
+        assertEquals(SocialPreferences.AppLanguage.SYSTEM, settings.getAppLanguage());
+        assertEquals(polish, settings.getAppLanguage().resolve(Locale.forLanguageTag("pl-PL")));
+        assertEquals(Locale.ENGLISH, settings.getAppLanguage().resolve(Locale.FRENCH));
+    }
+
+    public void testAppLanguageOverrideSurvivesServiceResetAndCanFollowSystemAgain() {
+        Locale polish = Locale.forLanguageTag("pl");
+        settings.setAppLanguage(SocialPreferences.AppLanguage.POLISH);
+        select(SocialSite.X);
+        settings.resetServiceSettings();
+        settings = new SocialPreferences(context);
+        assertEquals(polish, settings.getAppLanguage().resolve(Locale.ENGLISH));
+
+        settings.setAppLanguage(SocialPreferences.AppLanguage.ENGLISH);
+        assertEquals(Locale.ENGLISH, new SocialPreferences(context).getAppLanguage().resolve(polish));
+        settings.setAppLanguage(SocialPreferences.AppLanguage.SYSTEM);
+        assertEquals(polish, new SocialPreferences(context).getAppLanguage().resolve(polish));
+    }
+
+    public void testPolishSettingsAndPluralResources() {
+        Configuration configuration = new Configuration();
+        configuration.setLocale(Locale.forLanguageTag("pl"));
+        Context polish = context.createConfigurationContext(configuration);
+        assertEquals("Ustawienia zaawansowane", polish.getString(R.string.advanced_settings));
+        assertEquals("1 minuta", polish.getResources().getQuantityString(R.plurals.minutes, 1, 1));
+        assertEquals("2 minuty", polish.getResources().getQuantityString(R.plurals.minutes, 2, 2));
+        assertEquals("12 minut", polish.getResources().getQuantityString(R.plurals.minutes, 12, 12));
     }
 
     public void testMigrationAndIndependentLimitsSurviveSwitching() {
