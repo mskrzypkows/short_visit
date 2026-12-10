@@ -23,7 +23,6 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.webkit.WebView;
@@ -43,7 +42,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private CollapsingHeader collapsingHeader;
     private TextView remaining;
     private TextView compactRemaining;
-    private ScrollView settingsPanel;
+    private SettingsPanel settingsPanel;
     private int pageBackground;
     private int chromeBackground;
     private boolean settingsOpen;
@@ -284,7 +283,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         scrollNoticeVisible = false;
         preferences.setSelectedSite(site);
         usage.selectSite(preferences);
-        usage.onResume(resumed && !settingsOpen);
+        if (resumed) usage.onResume(!settingsOpen);
         updateChromeBackground();
         updateSystemBars();
     }
@@ -296,17 +295,18 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         collapsingHeader.show();
         collapsingHeader.setFeedVisible(false);
         usage.onPause();
+        if (resumed) usage.onResume(false);
         updateCounters();
-        settingsPanel = SettingsPanel.create(this, preferences, usage, new SettingsPanel.Listener() {
+        settingsPanel = new SettingsPanel(this, preferences, usage, new SettingsPanel.Listener() {
             @Override public void onAdvancedSettings() { openAdvancedSettings(); }
             @Override public void onCheckForUpdates() { releaseUpdates.checkNow(); }
             @Override public void onFilterChanged() { browser.injectFilters(); }
             @Override public void onResetSettings() {
-                preferences.resetServiceSettings();
-                usage.selectSite(preferences);
+                preferences.resetFilters();
+                usage.resetLimits();
                 closeSettings(false);
                 openSettings();
-                Toast.makeText(SocialFocusActivity.this, "Default settings restored", Toast.LENGTH_SHORT).show();
+                Toast.makeText(SocialFocusActivity.this, "Settings reset", Toast.LENGTH_SHORT).show();
             }
             @Override public void onClose() { closeSettings(true); }
         });
@@ -337,7 +337,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         settingsPanel = null;
         collapsingHeader.setFeedVisible(true);
         if (resumeTimer) {
-            usage.onResume(resumed);
+            if (resumed) usage.onResume(true);
             if (usage.isTimeLocked()) showTimeLock();
         }
         if (browser != null) browser.injectFilters();
@@ -376,6 +376,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     private void updateCounters() {
         if (remaining == null || usage == null) return;
+        if (settingsPanel != null) settingsPanel.refreshLimitsIfDayChanged();
         if (showingTimeLock && !settingsOpen && !usage.isTimeLocked()) {
             showingTimeLock = false;
             updateChromeBackground();

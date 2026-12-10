@@ -18,7 +18,11 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-final class SettingsPanel {
+final class SettingsPanel extends ScrollView {
+    private static final int[] RESET_MINUTES = {1, 15, 30, 60, 120, 240, 480, 1440};
+    private static final String[] RESET_LABELS = {"1 minute", "15 minutes", "30 minutes",
+            "1 hour", "2 hours", "4 hours", "8 hours", "24 hours"};
+
     interface Listener {
         void onFilterChanged();
         void onAdvancedSettings();
@@ -27,21 +31,27 @@ final class SettingsPanel {
         void onClose();
     }
 
-    private SettingsPanel() {}
+    private final Activity activity;
+    private final UsageManager usage;
+    private final LinearLayout limitControls;
+    private String renderedDate;
+    private AlertDialog limitDialog;
+    private boolean restoringProtectionSwitch;
 
-    static ScrollView create(Activity activity, SocialPreferences preferences, UsageManager usage,
-                             Listener listener) {
-        ScrollView scroll = new ScrollView(activity);
+    SettingsPanel(Activity activity, SocialPreferences preferences, UsageManager usage, Listener listener) {
+        super(activity);
+        this.activity = activity;
+        this.usage = usage;
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(activity, 20), dp(activity, 12), dp(activity, 20), dp(activity, 28));
         panel.setBackgroundColor(activity.getColor(R.color.surface));
         panel.addView(label(activity, preferences.getSelectedSite().displayName + " settings", 22, true, activity.getColor(R.color.primary_text)));
         panel.addView(label(activity, "Browsing time resets at local midnight.", 14, false, activity.getColor(R.color.secondary_text)));
-        addScreenLimit(activity, panel, usage);
-        addResetInterval(activity, panel, usage);
-        panel.addView(label(activity, "Minutes per day", 16, true, activity.getColor(R.color.primary_text)));
-        panel.addView(minutesStepper(activity, usage));
+        limitControls = new LinearLayout(activity);
+        limitControls.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(limitControls);
+        renderLimits();
         panel.addView(label(activity, "Content filters", 22, true, activity.getColor(R.color.primary_text)));
         addSwitch(activity, panel, preferences, "Hide Search and Explore", "hideSearch", listener);
         if (preferences.getSelectedSite().supportsTrendsFilter()) {
@@ -53,7 +63,9 @@ final class SettingsPanel {
         Button reset = button(activity, "Reset " + service + " settings");
         reset.setOnClickListener(v -> new AlertDialog.Builder(activity)
                 .setTitle("Reset " + service + " settings?")
-                .setMessage("Restore the default limits and content filters for " + service + "?")
+                .setMessage("Restore the default limits and content filters for " + service + "?"
+                        + (usage.isLimitProtectionEnabled()
+                        ? " The default limits will take effect at local midnight." : ""))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton("Reset", (dialog, which) -> {
                     if (reset.isAttachedToWindow()) listener.onResetSettings();
@@ -70,8 +82,74 @@ final class SettingsPanel {
         Button checkForUpdates = button(activity, "Check for updates");
         checkForUpdates.setOnClickListener(v -> listener.onCheckForUpdates());
         panel.addView(checkForUpdates);
-        scroll.addView(panel);
-        return scroll;
+        addView(panel);
+    }
+
+    void refreshLimitsIfDayChanged() {
+        if (!usage.getCurrentDate().equals(renderedDate)) renderLimits();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        if (limitDialog != null) limitDialog.dismiss();
+        super.onDetachedFromWindow();
+    }
+
+    private void renderLimits() {
+        renderedDate = usage.getCurrentDate();
+        limitControls.removeAllViews();
+        addFeedLimitSwitch();
+        addScreenLimit();
+        addResetInterval();
+        addMinutesStepper();
+        addLimitProtection();
+    }
+
+    private void addFeedLimitSwitch() {
+        UsageManager.Limit limit = UsageManager.Limit.FEED_LIMIT_ENABLED;
+        Switch scrolling = toggle(activity, "Limit feed scrolling", usage.getRequestedLimit(limit) != 0);
+        limitControls.addView(scrolling);
+        TextView status = addPendingStatus();
+        updatePendingStatus(status, limit, usage.isScreenLimitEnabled() ? "on" : "off");
+        scrolling.setOnCheckedChangeListener((view, checked) -> {
+            usage.setScreenLimitEnabled(checked);
+            updatePendingStatus(status, limit, usage.isScreenLimitEnabled() ? "on" : "off");
+        });
+    }
+
+    private void addLimitProtection() {
+        boolean enabled = usage.isLimitProtectionEnabled();
+        boolean pendingOff = usage.isProtectionOffPending();
+        Switch protection = toggle(activity, "Delay limit changes until midnight", enabled && !pendingOff);
+        protection.setMinHeight(dp(activity, 48));
+        protection.setOnCheckedChangeListener((view, checked) -> {
+            if (restoringProtectionSwitch) return;
+            if (!checked) {
+                usage.setLimitProtectionEnabled(false);
+                renderLimits();
+                return;
+            }
+            restoringProtectionSwitch = true;
+            protection.setChecked(false);
+            restoringProtectionSwitch = false;
+            limitDialog = new AlertDialog.Builder(activity)
+                    .setTitle(pendingOff ? "Keep delaying limit changes?" : "Delay limit changes until midnight?")
+                    .setMessage("For this service, changes to browsing minutes, feed screens, the scroll reset "
+                            + "interval, and whether feed scrolling is limited all take effect at local midnight. "
+                            + (pendingOff ? "Keeping it on cancels the scheduled turn-off."
+                            : "Turning off this setting also takes effect at local midnight."))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(pendingOff ? "Keep on" : "Turn on", (dialog, which) -> {
+                        usage.setLimitProtectionEnabled(true);
+                        renderLimits();
+                    })
+                    .show();
+        });
+        limitControls.addView(protection);
+        if (pendingOff) addStatus("Protection is on today and turns off at local midnight.");
+    }
+
+    private void addStatus(String text) {
+        limitControls.addView(label(activity, text, 14, false, activity.getColor(R.color.secondary_text)));
     }
 
     static AlertDialog showAdvanced(Activity activity, SocialPreferences preferences) {
@@ -119,18 +197,36 @@ final class SettingsPanel {
         panel.addView(spinner);
     }
 
-    private static void addScreenLimit(Activity activity, LinearLayout panel, UsageManager usage) {
-        Switch toggle = toggle(activity, "Limit feed scrolling", usage.isScreenLimitEnabled());
-        toggle.setOnCheckedChangeListener((button, checked) -> usage.setScreenLimitEnabled(checked));
-        panel.addView(toggle);
-
+    private void addScreenLimit() {
+        UsageManager.Limit limit = UsageManager.Limit.FEED_SCREENS;
         EditText input = new EditText(activity);
         input.setId(View.generateViewId());
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setSelectAllOnFocus(true);
         input.setTextColor(activity.getColor(R.color.primary_text));
-        input.setText(Integer.toString(usage.getScreenLimit()));
+        input.setText(Integer.toString(usage.getRequestedLimit(limit)));
+
+        TextView title = label(activity, "Feed screens per interval", 16, true, activity.getColor(R.color.primary_text));
+        title.setLabelFor(input.getId());
+        limitControls.addView(title);
+
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        Button less = button(activity, "−");
+        Button more = button(activity, "+");
+        less.setOnClickListener(v -> input.setText(Integer.toString(Math.max(1, usage.getRequestedLimit(limit) - 1))));
+        more.setOnClickListener(v -> {
+            int screens = usage.getRequestedLimit(limit);
+            if (screens < Integer.MAX_VALUE) input.setText(Integer.toString(screens + 1));
+        });
+        row.addView(less);
+        row.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(more);
+        limitControls.addView(row);
+        TextView status = addPendingStatus();
+        updatePendingStatus(status, limit, usage.getScreenLimit() + " screens");
+
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
@@ -140,6 +236,7 @@ final class SettingsPanel {
                     int screens = Integer.parseInt(text.toString());
                     if (screens > 0) {
                         usage.setScreenLimit(screens);
+                        updatePendingStatus(status, limit, usage.getScreenLimit() + " screens");
                         input.setError(null);
                         return;
                     }
@@ -151,69 +248,87 @@ final class SettingsPanel {
         });
         input.setOnFocusChangeListener((view, focused) -> {
             if (!focused && input.getError() != null) {
-                input.setText(Integer.toString(usage.getScreenLimit()));
+                input.setText(Integer.toString(usage.getRequestedLimit(limit)));
             }
         });
-
-        TextView title = label(activity, "Feed screens per interval", 16, true, activity.getColor(R.color.primary_text));
-        title.setLabelFor(input.getId());
-        panel.addView(title);
-
-        LinearLayout row = new LinearLayout(activity);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        Button less = button(activity, "−");
-        Button more = button(activity, "+");
-        less.setOnClickListener(v -> input.setText(Integer.toString(Math.max(1, usage.getScreenLimit() - 1))));
-        more.setOnClickListener(v -> {
-            int screens = usage.getScreenLimit();
-            if (screens < Integer.MAX_VALUE) input.setText(Integer.toString(screens + 1));
-        });
-        row.addView(less);
-        row.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(more);
-        panel.addView(row);
     }
 
-    private static void addResetInterval(Activity activity, LinearLayout panel, UsageManager usage) {
-        int[] minutes = {1, 15, 30, 60, 120, 240, 480, 1440};
-        String[] labels = {"1 minute", "15 minutes", "30 minutes", "1 hour", "2 hours",
-                "4 hours", "8 hours", "24 hours"};
+    private void addResetInterval() {
+        UsageManager.Limit limit = UsageManager.Limit.RESET_MINUTES;
         Spinner spinner = new Spinner(activity);
         spinner.setId(View.generateViewId());
         TextView title = label(activity, "Reset scroll limit every", 16, true, activity.getColor(R.color.primary_text));
         title.setLabelFor(spinner.getId());
-        panel.addView(title);
+        limitControls.addView(title);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(spinner.getContext(),
-                android.R.layout.simple_spinner_item, labels);
+                android.R.layout.simple_spinner_item, RESET_LABELS);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
-        for (int i = 0; i < minutes.length; i++) {
-            if (minutes[i] == usage.getResetMinutes()) spinner.setSelection(i);
-        }
+        int selected = intervalIndex(usage.getRequestedLimit(limit));
+        if (selected >= 0) spinner.setSelection(selected);
+        limitControls.addView(spinner);
+        TextView status = addPendingStatus();
+        updatePendingStatus(status, limit, intervalLabel(usage.getResetMinutes()));
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int index, long id) {
-                if (spinner.isAttachedToWindow() && minutes[index] != usage.getResetMinutes()) {
-                    usage.setResetMinutes(minutes[index]);
+                if (spinner.isAttachedToWindow() && RESET_MINUTES[index] != usage.getRequestedLimit(limit)) {
+                    usage.setResetMinutes(RESET_MINUTES[index]);
+                    updatePendingStatus(status, limit, intervalLabel(usage.getResetMinutes()));
                 }
             }
 
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
-        panel.addView(spinner);
     }
 
-    private static View minutesStepper(Activity activity, UsageManager usage) {
+    private static int intervalIndex(int minutes) {
+        for (int i = 0; i < RESET_MINUTES.length; i++) {
+            if (RESET_MINUTES[i] == minutes) return i;
+        }
+        return -1;
+    }
+
+    private static String intervalLabel(int minutes) {
+        int index = intervalIndex(minutes);
+        return index >= 0 ? RESET_LABELS[index] : minutes + " minutes";
+    }
+
+    private void addMinutesStepper() {
+        UsageManager.Limit limit = UsageManager.Limit.DAILY_MINUTES;
+        limitControls.addView(label(activity, "Minutes per day", 16, true, activity.getColor(R.color.primary_text)));
         LinearLayout row = new LinearLayout(activity);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView valueText = label(activity, usage.getDailyMinutes() + " minutes", 17, true, activity.getColor(R.color.primary_text));
+        TextView valueText = label(activity, usage.getRequestedLimit(limit) + " minutes", 17, true,
+                activity.getColor(R.color.primary_text));
         Button less = button(activity, "−");
         Button more = button(activity, "+");
-        less.setOnClickListener(v -> valueText.setText(usage.adjustDailyMinutes(-1) + " minutes"));
-        more.setOnClickListener(v -> valueText.setText(usage.adjustDailyMinutes(1) + " minutes"));
         row.addView(less);
         row.addView(valueText, new LinearLayout.LayoutParams(0, -2, 1));
         row.addView(more);
-        return row;
+        limitControls.addView(row);
+        TextView status = addPendingStatus();
+        updatePendingStatus(status, limit, usage.getDailyMinutes() + " minutes");
+        less.setOnClickListener(v -> adjustMinutes(-1, valueText, status));
+        more.setOnClickListener(v -> adjustMinutes(1, valueText, status));
+    }
+
+    private void adjustMinutes(int amount, TextView valueText, TextView status) {
+        UsageManager.Limit limit = UsageManager.Limit.DAILY_MINUTES;
+        usage.adjustDailyMinutes(amount);
+        valueText.setText(usage.getRequestedLimit(limit) + " minutes");
+        updatePendingStatus(status, limit, usage.getDailyMinutes() + " minutes");
+    }
+
+    private TextView addPendingStatus() {
+        TextView status = label(activity, "", 14, false, activity.getColor(R.color.secondary_text));
+        limitControls.addView(status);
+        return status;
+    }
+
+    private void updatePendingStatus(TextView status, UsageManager.Limit limit, String currentValue) {
+        boolean pending = usage.getRequestedLimit(limit) != usage.getLimit(limit);
+        status.setVisibility(pending ? View.VISIBLE : View.GONE);
+        if (pending) status.setText("Currently " + currentValue + ". Change takes effect at local midnight.");
     }
 
     private static void addSwitch(Activity activity, LinearLayout panel, SocialPreferences preferences,

@@ -79,9 +79,8 @@ final class SocialPreferences {
         global.edit().putInt("site", site.id).apply();
     }
 
-    void resetServiceSettings() {
-        profile.edit().remove("dailyMinutes").remove("dailyScreens").remove("resetMinutes")
-                .remove("screenLimitEnabled").remove("hideSearch").remove("hideTrends")
+    void resetFilters() {
+        profile.edit().remove("hideSearch").remove("hideTrends")
                 .remove("hideVideos").remove("blockVideoScroll").apply();
     }
 

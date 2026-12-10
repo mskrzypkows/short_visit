@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.test.InstrumentationTestCase;
 
 import java.util.Calendar;
+import java.util.TimeZone;
 
 @SuppressWarnings("deprecation")
 public final class ServiceLimitsTest extends InstrumentationTestCase {
@@ -47,6 +48,7 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         settings = new SocialPreferences(context);
         for (SocialSite site : SocialSite.values()) {
             select(site);
+            assertFalse(usage.isLimitProtectionEnabled());
             assertTrue(usage.isScreenLimitEnabled());
             assertEquals(50L, usage.getScreensLeft());
             assertEquals(60, usage.getResetMinutes());
@@ -62,7 +64,8 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertFalse(settings.isSnapshotCaptureEnabled());
         settings.setSnapshotCaptureEnabled(true);
         select(SocialSite.X);
-        settings.resetServiceSettings();
+        settings.resetFilters();
+        usage.resetLimits();
         settings = new SocialPreferences(context);
         assertTrue(settings.isSnapshotCaptureEnabled());
         settings.setSnapshotCaptureEnabled(false);
@@ -106,7 +109,8 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         settings.setBoolean("hideVideos", true);
         settings.setBoolean("blockVideoScroll", false);
 
-        settings.resetServiceSettings();
+        settings.resetFilters();
+        usage.resetLimits();
         settings = new SocialPreferences(context);
         usage.selectSite(settings);
         assertEquals(SocialSite.FACEBOOK, settings.getSelectedSite());
@@ -130,9 +134,15 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
     private static class TestClock extends UsageManager.Clock {
         long wall;
         long elapsed;
+        TimeZone zone;
 
         TestClock(int hour, int minute, int second) {
-            Calendar local = Calendar.getInstance();
+            this(hour, minute, second, TimeZone.getDefault());
+        }
+
+        TestClock(int hour, int minute, int second, TimeZone zone) {
+            this.zone = zone;
+            Calendar local = Calendar.getInstance(zone);
             local.set(2024, Calendar.JANUARY, 15, hour, minute, second);
             local.set(Calendar.MILLISECOND, 0);
             wall = local.getTimeInMillis();
@@ -140,16 +150,117 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
 
         @Override long wallMillis() { return wall; }
         @Override long elapsedMillis() { return elapsed; }
+        @Override TimeZone timeZone() { return zone; }
     }
 
     private UsageManager startSession(TestClock clock) {
+        UsageManager session = managerFor(clock);
+        session.onResume(true);
+        return session;
+    }
+
+    private UsageManager managerFor(TestClock clock) {
         UsageManager session = new UsageManager(new UsageManager.Listener() {
             @Override public void onUsageChanged() {}
             @Override public void onTimeLimitReached() {}
         }, clock);
         session.selectSite(settings);
-        session.onResume(true);
         return session;
+    }
+
+    public void testLimitProtectionQueuesEveryEditAcrossServiceSwitchAndRestart() {
+        TestClock clock = new TestClock(23, 59, 59);
+        settings.forSite(SocialSite.FACEBOOK).edit().putLong("screens", 0).apply();
+        UsageManager session = managerFor(clock);
+        UsageManager otherSession = managerFor(clock);
+        otherSession.setScreenLimit(46);
+        session.setLimitProtectionEnabled(true);
+        session.adjustDailyMinutes(12);
+        assertEquals(30, session.getDailyMinutes());
+        assertEquals(42, session.getRequestedLimit(UsageManager.Limit.DAILY_MINUTES));
+
+        session.adjustDailyMinutes(5);
+        session.setScreenLimit(47);
+        session.setResetMinutes(15);
+        session.setScreenLimitEnabled(false);
+        assertEquals(30, session.getDailyMinutes());
+        assertEquals(46, session.getScreenLimit());
+        assertEquals(60, session.getResetMinutes());
+        assertTrue(session.isScreenLimitEnabled());
+        assertEquals(46 * 60.0, session.recordScroll(SocialSite.FACEBOOK.id, 48 * 60, 60), 0.0);
+
+        session.setResetMinutes(120);
+        assertEquals(60, session.getResetMinutes());
+        assertEquals(120, session.getRequestedLimit(UsageManager.Limit.RESET_MINUTES));
+        session.setScreenLimitEnabled(true);
+        assertEquals(1, session.getRequestedLimit(UsageManager.Limit.FEED_LIMIT_ENABLED));
+        session.onPause();
+
+        settings.setSelectedSite(SocialSite.X);
+        session.selectSite(settings);
+        assertFalse(session.isLimitProtectionEnabled());
+        session.setResetMinutes(30);
+        assertEquals(30, session.getResetMinutes());
+
+        settings.setSelectedSite(SocialSite.FACEBOOK);
+        session.onPause();
+        settings = new SocialPreferences(context);
+        session = managerFor(clock);
+        assertTrue(session.isLimitProtectionEnabled());
+        assertEquals(30, session.getDailyMinutes());
+        assertEquals(46, session.getScreenLimit());
+        assertEquals(47, session.getRequestedLimit(UsageManager.Limit.FEED_SCREENS));
+
+        clock.wall += 1_000;
+        session = managerFor(clock);
+        assertEquals(47, session.getDailyMinutes());
+        assertEquals(47, session.getScreenLimit());
+        assertEquals(120, session.getResetMinutes());
+        assertTrue(session.isScreenLimitEnabled());
+        session.setResetMinutes(15);
+        assertEquals(120, session.getResetMinutes());
+        assertEquals(15, session.getRequestedLimit(UsageManager.Limit.RESET_MINUTES));
+    }
+
+    public void testResetAndProtectionOffRespectWaitingPeriod() throws Throwable {
+        runTestOnUiThread(() -> {
+            TestClock clock = new TestClock(23, 59, 59);
+            UsageManager session = managerFor(clock);
+            session.setResetMinutes(120);
+            session.setScreenLimitEnabled(false);
+            session.setLimitProtectionEnabled(true);
+            session.resetLimits();
+            assertEquals(30, session.getDailyMinutes());
+            assertEquals(2, session.getScreenLimit());
+            assertEquals(50, session.getRequestedLimit(UsageManager.Limit.FEED_SCREENS));
+            assertEquals(120, session.getResetMinutes());
+            assertFalse(session.isScreenLimitEnabled());
+
+            session.setLimitProtectionEnabled(false);
+            assertTrue(session.isLimitProtectionEnabled());
+            assertTrue(session.isProtectionOffPending());
+            session.setLimitProtectionEnabled(true);
+            assertFalse(session.isProtectionOffPending());
+            session.setLimitProtectionEnabled(false);
+            session.setScreenLimit(10);
+            assertEquals(2, session.getScreenLimit());
+
+            clock.wall += 1_000;
+            session.onResume(false);
+            try {
+                assertEquals(25, session.getDailyMinutes());
+                assertEquals(10, session.getScreenLimit());
+                assertEquals(60, session.getResetMinutes());
+                assertTrue(session.isScreenLimitEnabled());
+                assertFalse(session.isLimitProtectionEnabled());
+                assertFalse(session.isProtectionOffPending());
+                assertEquals(0L, session.getElapsedForegroundMillis());
+                session.setScreenLimit(12);
+                assertEquals(12, session.getScreenLimit());
+            } finally {
+                session.onPause();
+            }
+        });
     }
 
     public void testClockChangesDuringSession() throws Throwable {
@@ -179,6 +290,62 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
             session.onPause();
             assertEquals(3_000L, settings.forSite(settings.getSelectedSite()).getLong("used", -1));
         });
+    }
+
+    public void testQueuedIntervalHonorsRenewalBeforeMidnight() {
+        TestClock clock = new TestClock(22, 10, 0);
+        long windowStart = clock.wall - 5 * 60_000L;
+        queueLongerInterval(clock, windowStart);
+
+        clock.wall += 130 * 60_000L;
+        UsageManager session = managerFor(clock);
+        assertEquals(1440, session.getResetMinutes());
+        assertEquals(2L, session.getScreensLeft());
+        assertEquals(windowStart + 60 * 60_000L,
+                settings.forSite(SocialSite.FACEBOOK).getLong("windowStart", 0));
+    }
+
+    public void testQueuedIntervalDoesNotCountOldRenewalAfterMidnight() {
+        TestClock clock = new TestClock(23, 50, 0);
+        long windowStart = clock.wall - 20 * 60_000L;
+        queueLongerInterval(clock, windowStart);
+
+        clock.wall += 130 * 60_000L;
+        UsageManager session = managerFor(clock);
+        assertEquals(1440, session.getResetMinutes());
+        assertTrue(session.isScreensLocked());
+        assertEquals(windowStart, settings.forSite(SocialSite.FACEBOOK).getLong("windowStart", 0));
+    }
+
+    private void queueLongerInterval(TestClock clock, long windowStart) {
+        settings.forSite(SocialSite.FACEBOOK).edit()
+                .putLong("windowStart", windowStart).putLong("screens", 2000).apply();
+        UsageManager session = managerFor(clock);
+        assertTrue(session.isScreensLocked());
+        session.setLimitProtectionEnabled(true);
+        session.setResetMinutes(1440);
+        session.onPause();
+    }
+
+    public void testResumedSessionAppliesQueuedLimitAfterTimeZoneChange() throws Throwable {
+        TestClock clock = new TestClock(23, 30, 0, TimeZone.getTimeZone("UTC"));
+        UsageManager session = managerFor(clock);
+        try {
+            runTestOnUiThread(() -> {
+                session.onResume(false);
+                session.setLimitProtectionEnabled(true);
+                session.setScreenLimit(46);
+                assertEquals(2, session.getScreenLimit());
+                clock.zone = TimeZone.getTimeZone("GMT+01:00");
+            });
+            getInstrumentation().waitForIdleSync();
+            runTestOnUiThread(() -> {
+                assertEquals("2024-01-16", session.getCurrentDate());
+                assertEquals(46, session.getScreenLimit());
+            });
+        } finally {
+            runTestOnUiThread(session::onPause);
+        }
     }
 
     public void testExpiredScrollWindowKeepsDailyTime() {
