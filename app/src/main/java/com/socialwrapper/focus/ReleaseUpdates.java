@@ -67,7 +67,7 @@ final class ReleaseUpdates {
     }
 
     void checkNow() {
-        if (!requested) toast("Checking for updates…");
+        if (!requested) toast(R.string.checking_for_updates);
         requested = true;
         check();
     }
@@ -94,16 +94,16 @@ final class ReleaseUpdates {
         preferences.edit().putLong("lastCheck", System.currentTimeMillis()).apply();
         String tag = result.tag();
         if (tag == null) {
-            if (manual) toast(result.failed() ? "Could not check for updates" : "Short Visit is up to date");
+            if (manual) toast(result.failed() ? R.string.update_check_failed : R.string.app_up_to_date);
             return;
         }
         if (!manual && tag.equals(preferences.getString("lastNotifiedTag", ""))) return;
         dismissPrompt();
         prompt = new AlertDialog.Builder(activity)
-                .setTitle("Short Visit update available")
-                .setMessage("Version " + tag.replaceFirst("^v", "") + " is available on GitHub.")
-                .setNegativeButton("Later", null)
-                .setPositiveButton("Download APK", (dialog, which) -> openDownload(tag))
+                .setTitle(R.string.update_available)
+                .setMessage(activity.getString(R.string.update_available_message, tag.replaceFirst("^v", "")))
+                .setNegativeButton(R.string.update_later, null)
+                .setPositiveButton(R.string.download_apk, (dialog, which) -> openDownload(tag))
                 .show();
         prompt.setOnDismissListener(dialog -> {
             if (prompt == dialog) prompt = null;
@@ -116,11 +116,11 @@ final class ReleaseUpdates {
         try {
             activity.startActivity(new Intent(Intent.ACTION_VIEW, uri));
         } catch (ActivityNotFoundException error) {
-            toast("No browser is available to download the update");
+            toast(R.string.no_browser_for_update);
         }
     }
 
-    private void toast(String message) {
+    private void toast(int message) {
         Toast.makeText(activity, message, Toast.LENGTH_SHORT).show();
     }
 

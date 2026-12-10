@@ -40,28 +40,28 @@ public final class MainActivity extends SocialFocusActivity {
     }
 
     @Override void capture(WebView page) {
-        capture(page, (filename, error) -> notifyUser(error != null ? error : "Saved to Downloads\n" + filename));
+        capture(page, (filename, error) -> notifyUser(error != null ? error : getString(R.string.snapshot_saved, filename)));
     }
 
     void capture(WebView page, SnapshotResult report) {
         if (captureInProgress || pendingCapture != null) {
-            report.finished(null, "A snapshot is already in progress");
+            report.finished(null, getString(R.string.snapshot_in_progress));
             return;
         }
         String pageUrl = page.getUrl();
         Uri uri = pageUrl == null ? Uri.EMPTY : Uri.parse(pageUrl);
         SocialSite site = SocialSite.forHost(uri.getHost());
         if (site == null || !"https".equalsIgnoreCase(uri.getScheme())) {
-            report.finished(null, "Open an X, Facebook, Instagram, or LinkedIn page first");
+            report.finished(null, getString(R.string.snapshot_open_supported_site));
             return;
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 != PackageManager.PERMISSION_GRANTED) {
             pendingCapture = granted -> {
-                if (!granted) report.finished(null, "Storage permission is required to save to Downloads");
+                if (!granted) report.finished(null, getString(R.string.snapshot_storage_permission_required));
                 else if (pageUrl.equals(page.getUrl())) capture(page, report);
-                else report.finished(null, "The page changed. Try capturing it again.");
+                else report.finished(null, getString(R.string.snapshot_page_changed));
             };
             requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, STORAGE_PERMISSION_REQUEST);
             return;
@@ -72,16 +72,16 @@ public final class MainActivity extends SocialFocusActivity {
             script = ScriptAsset.read(this, "capture-page.js");
         } catch (IOException error) {
             Log.w(TAG, "Could not read the capture script", error);
-            report.finished(null, "Could not start the snapshot");
+            report.finished(null, getString(R.string.snapshot_could_not_start));
             return;
         }
 
         captureInProgress = true;
         page.evaluateJavascript(script, result -> {
             if (!pageUrl.equals(page.getUrl())) {
-                finishCapture(report, null, "The page changed. Try capturing it again.");
+                finishCapture(report, null, getString(R.string.snapshot_page_changed));
             } else if (result == null || result.equals("null")) {
-                finishCapture(report, null, "Could not capture this page. Wait for it to load and try again.");
+                finishCapture(report, null, getString(R.string.snapshot_could_not_capture));
             } else {
                 long capturedAt = System.currentTimeMillis();
                 PackageInfo webView = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -120,7 +120,7 @@ public final class MainActivity extends SocialFocusActivity {
             else saveToLegacyDownloads(name, data);
         } catch (IOException | JSONException | RuntimeException error) {
             Log.w(TAG, "Snapshot could not be saved", error);
-            runOnUiThread(() -> finishCapture(report, null, "Could not save the snapshot to Downloads"));
+            runOnUiThread(() -> finishCapture(report, null, getString(R.string.snapshot_could_not_save)));
             return;
         }
         runOnUiThread(() -> finishCapture(report, name, null));

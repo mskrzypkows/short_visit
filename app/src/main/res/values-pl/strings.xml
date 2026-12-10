@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="open_menu">Otwórz menu</string>
+    <string name="settings">Ustawienia</string>
+    <string name="service_settings">Ustawienia serwisu %1$s</string>
+    <string name="advanced_settings">Ustawienia zaawansowane</string>
+    <string name="app_language">Język aplikacji</string>
+    <string name="follow_system">Zgodnie z ustawieniami systemu</string>
+    <string name="app_color_scheme">Motyw aplikacji</string>
+    <string name="color_light">Jasny</string>
+    <string name="color_dark">Ciemny</string>
+    <string name="back_to_browsing">Wróć do przeglądania</string>
+    <string name="version">Wersja %1$s</string>
+
+    <string name="browsing_time_resets">Czas przeglądania zeruje się o północy czasu lokalnego.</string>
+    <string name="minutes_per_day">Minuty dziennie</string>
+    <string name="limit_feed_scrolling">Ogranicz przewijanie aktualności</string>
+    <string name="feed_screens_per_interval">Liczba ekranów na okres</string>
+    <string name="invalid_screen_count">Wpisz liczbę całkowitą od 1 do 2 147 483 647</string>
+    <string name="reset_scroll_limit_every">Okres odnawiania limitu przewijania</string>
+    <string name="feed_limit_on">włączony</string>
+    <string name="feed_limit_off">wyłączony</string>
+    <string name="limit_change_pending">Obecnie %1$s. Zmiana zacznie obowiązywać o północy czasu lokalnego.</string>
+    <string name="limit_protection">Odłóż zmiany limitów do północy</string>
+    <string name="limit_protection_title">Odkładać zmiany limitów do północy?</string>
+    <string name="limit_protection_keep_title">Nadal odkładać zmiany limitów?</string>
+    <string name="limit_protection_message">W tym serwisie zmiany czasu przeglądania, liczby ekranów, okresu odnawiania limitu oraz zmiany dotyczące włączenia lub wyłączenia limitu przewijania zaczną obowiązywać o północy czasu lokalnego.</string>
+    <string name="limit_protection_turn_off_message">Wyłączenie tej opcji również zacznie obowiązywać o północy czasu lokalnego.</string>
+    <string name="limit_protection_keep_message">Pozostawienie tej opcji włączonej anuluje zaplanowane wyłączenie.</string>
+    <string name="limit_protection_enable">Włącz</string>
+    <string name="limit_protection_keep">Pozostaw włączoną</string>
+    <string name="limit_protection_off_pending">Ochrona pozostaje włączona do północy czasu lokalnego.</string>
+    <plurals name="minutes">
+        <item quantity="one">%d minuta</item>
+        <item quantity="few">%d minuty</item>
+        <item quantity="many">%d minut</item>
+        <item quantity="other">%d minuty</item>
+    </plurals>
+    <plurals name="hours">
+        <item quantity="one">%d godzina</item>
+        <item quantity="few">%d godziny</item>
+        <item quantity="many">%d godzin</item>
+        <item quantity="other">%d godziny</item>
+    </plurals>
+    <plurals name="screens">
+        <item quantity="one">%d ekran</item>
+        <item quantity="few">%d ekrany</item>
+        <item quantity="many">%d ekranów</item>
+        <item quantity="other">%d ekranu</item>
+    </plurals>
+    <string name="time_and_screens_left">Pozostało %1$s · %2$s</string>
+    <string name="time_left_no_screen_limit">Pozostało %1$s · bez limitu ekranów</string>
+    <string name="screen_limit_notice">%1$s · %2$s · WYCZERPANO LIMIT</string>
+    <string name="feed_scroll_limit_reached">Osiągnięto limit przewijania</string>
+    <string name="daily_browsing_limit_reached">Osiągnięto dzienny limit przeglądania</string>
+    <string name="daily_browsing_time_reached">Skończył się dzienny czas przeglądania</string>
+    <string name="time_lock_reset_info">Limit odnowi się o północy czasu lokalnego.</string>
+
+    <string name="content_filters">Filtry treści</string>
+    <string name="hide_search">Ukryj wyszukiwanie i odkrywanie treści</string>
+    <string name="hide_trends">Ukryj trendy i rekomendacje</string>
+    <string name="hide_videos">Ukryj wszystkie filmy</string>
+    <string name="block_video_scroll">Zablokuj przewijanie filmów w trybie pełnoekranowym</string>
+    <string name="reset_service_settings">Przywróć ustawienia serwisu %1$s</string>
+    <string name="reset_service_settings_title">Przywrócić ustawienia serwisu %1$s?</string>
+    <string name="reset_service_settings_message">Przywrócić domyślne limity i filtry treści w serwisie %1$s?</string>
+    <string name="reset">Przywróć</string>
+    <string name="default_settings_restored">Przywrócono ustawienia domyślne</string>
+    <string name="reset_limits_at_midnight">Domyślne limity zaczną obowiązywać o północy czasu lokalnego.</string>
+    <string name="settings_reset_limits_pending">Przywrócono domyślne filtry. Domyślne limity zaczną obowiązywać o północy czasu lokalnego.</string>
+
+    <string name="snapshot_show_in_menu">Pokaż opcję zapisu zrzutu testowego w menu głównym</string>
+    <string name="snapshot_capture">Zapisz zrzut testowy</string>
+    <string name="snapshot_saved">Zapisano w folderze Pobrane\n%1$s</string>
+    <string name="snapshot_in_progress">Zapisywanie zrzutu już trwa</string>
+    <string name="snapshot_open_supported_site">Najpierw otwórz stronę serwisu X, Facebook, Instagram lub LinkedIn</string>
+    <string name="snapshot_storage_permission_required">Zezwól na dostęp do pamięci, aby zapisać zrzut w folderze Pobrane</string>
+    <string name="snapshot_page_changed">Strona się zmieniła. Spróbuj ponownie zapisać zrzut.</string>
+    <string name="snapshot_could_not_start">Nie udało się rozpocząć zapisywania zrzutu</string>
+    <string name="snapshot_could_not_capture">Nie udało się wykonać zrzutu. Poczekaj na załadowanie strony i spróbuj ponownie.</string>
+    <string name="snapshot_could_not_save">Nie udało się zapisać zrzutu w folderze Pobrane</string>
+
+    <string name="check_for_updates">Sprawdź aktualizacje</string>
+    <string name="checking_for_updates">Sprawdzanie aktualizacji…</string>
+    <string name="update_check_failed">Nie udało się sprawdzić aktualizacji</string>
+    <string name="app_up_to_date">Masz najnowszą wersję Short Visit</string>
+    <string name="update_available">Dostępna jest aktualizacja Short Visit</string>
+    <string name="update_available_message">Wersja %1$s jest dostępna w serwisie GitHub.</string>
+    <string name="update_later">Później</string>
+    <string name="download_apk">Pobierz APK</string>
+    <string name="no_browser_for_update">Pobranie aktualizacji wymaga przeglądarki internetowej</string>
+</resources>

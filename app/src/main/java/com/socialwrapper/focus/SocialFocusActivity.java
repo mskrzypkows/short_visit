@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -32,6 +33,7 @@ import java.util.Locale;
 abstract class SocialFocusActivity extends Activity implements SocialBrowser.PageListener {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SocialPreferences preferences;
+    private Locale appLocale;
     private ReleaseUpdates releaseUpdates;
     private UsageManager usage;
     private SocialBrowser browser;
@@ -58,13 +60,23 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
         preferences = new SocialPreferences(base);
+        appLocale = resolveAppLocale();
+        Configuration override = new Configuration();
+        override.setLocale(appLocale);
         SocialPreferences.ColorScheme scheme = preferences.getColorScheme();
         if (scheme != SocialPreferences.ColorScheme.SYSTEM) {
-            Configuration override = new Configuration();
             override.uiMode = scheme == SocialPreferences.ColorScheme.DARK
                     ? Configuration.UI_MODE_NIGHT_YES : Configuration.UI_MODE_NIGHT_NO;
-            applyOverrideConfiguration(override);
         }
+        applyOverrideConfiguration(override);
+    }
+
+    @SuppressWarnings("deprecation") // Configuration.locale is required on Android 6.
+    private Locale resolveAppLocale() {
+        Configuration system = Resources.getSystem().getConfiguration();
+        Locale systemLocale = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
+                ? system.getLocales().get(0) : system.locale;
+        return preferences.getAppLanguage().resolve(systemLocale);
     }
 
     @Override public void onCreate(Bundle saved) {
@@ -75,7 +87,8 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
             @Override public void onUsageChanged() { updateCounters(); }
             @Override public void onTimeLimitReached() {
                 showTimeLock();
-                Toast.makeText(SocialFocusActivity.this, "Daily browsing limit reached", Toast.LENGTH_LONG).show();
+                Toast.makeText(SocialFocusActivity.this, R.string.daily_browsing_limit_reached,
+                        Toast.LENGTH_LONG).show();
             }
         });
         if (saved == null && getIntent().getBooleanExtra("resetDailyUsage", false)) {
@@ -127,7 +140,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(12), dp(6), dp(12), dp(6));
         Button menuButton = button("☰");
-        menuButton.setContentDescription("Open menu");
+        menuButton.setContentDescription(getString(R.string.open_menu));
         menuButton.setPadding(0, 0, 0, 0);
         header.addView(menuButton, new LinearLayout.LayoutParams(dp(48), dp(44)));
         menuButton.setOnClickListener(v -> showMenu(menuButton));
@@ -229,9 +242,10 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(-1, dp(1));
         dividerParams.setMargins(dp(14), dp(4), dp(14), dp(4));
         content.addView(divider, dividerParams);
-        addMenuItem(content, menu, MenuIconDrawable.SETTINGS, "Settings", false, this::openSettings);
+        addMenuItem(content, menu, MenuIconDrawable.SETTINGS, getString(R.string.settings), false, this::openSettings);
         if (!settingsOpen && !usage.isTimeLocked() && preferences.isSnapshotCaptureEnabled()) {
-            addMenuItem(content, menu, MenuIconDrawable.SETTINGS, "Capture test snapshot", false, () -> capture(webView));
+            addMenuItem(content, menu, MenuIconDrawable.SETTINGS, getString(R.string.snapshot_capture),
+                    false, () -> capture(webView));
         }
         menu.showAsDropDown(anchor, -dp(4), dp(2), Gravity.START);
     }
@@ -306,7 +320,9 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
                 usage.resetLimits();
                 closeSettings(false);
                 openSettings();
-                Toast.makeText(SocialFocusActivity.this, "Settings reset", Toast.LENGTH_SHORT).show();
+                int message = usage.isLimitProtectionEnabled()
+                        ? R.string.settings_reset_limits_pending : R.string.default_settings_restored;
+                Toast.makeText(SocialFocusActivity.this, message, Toast.LENGTH_SHORT).show();
             }
             @Override public void onClose() { closeSettings(true); }
         });
@@ -350,24 +366,26 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         updateChromeBackground();
         collapsingHeader.show();
         updateSystemBars();
-        webView.loadDataWithBaseURL(null, lockHtml("Daily browsing time reached"), "text/html", "UTF-8", null);
+        webView.loadDataWithBaseURL(null, lockHtml(), "text/html", "UTF-8", null);
     }
 
     private void showScrollLimitNotice() {
         if (!usage.isScreensLocked() || scrollNoticeVisible) return;
         scrollNoticeVisible = true;
         if (!collapsingHeader.isVisible()) {
-            Toast.makeText(this, "Feed scroll limit reached", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.feed_scroll_limit_reached, Toast.LENGTH_SHORT).show();
         }
         updateCounters();
         handler.removeCallbacks(hideScrollNotice);
         handler.postDelayed(hideScrollNotice, 3500);
     }
 
-    private String lockHtml(String title) {
-        return "<html><meta name='color-scheme' content='light dark'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='margin:0;background:" + cssColor(R.color.surface)
+    private String lockHtml() {
+        return "<html lang='" + appLocale.getLanguage()
+                + "'><meta name='color-scheme' content='light dark'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='margin:0;background:" + cssColor(R.color.surface)
                 + ";color:" + cssColor(R.color.primary_text) + ";font:16px sans-serif;display:grid;place-items:center;height:100vh;text-align:center'><main><h1>"
-                + title + "</h1><p>Your limit resets at local midnight.</p></main></body></html>";
+                + getString(R.string.daily_browsing_time_reached) + "</h1><p>"
+                + getString(R.string.time_lock_reset_info) + "</p></main></body></html>";
     }
 
     private String cssColor(int colorResource) {
@@ -391,15 +409,14 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         }
         long elapsed = usage.getElapsedForegroundMillis();
         long left = usage.getTimeLeft(elapsed);
-        long screensLeft = usage.getScreensLeft();
-        Locale locale = Locale.getDefault();
-        String time = String.format(locale, "%02d:%02d",
-                left / 60_000, (left / 1000) % 60);
-        String screenCount = String.format(locale, "%d screens", screensLeft);
-        String screens = usage.isScreenLimitEnabled() ? screenCount + " left" : "screen limit off";
-        String counters = time + " left · " + screens;
+        int screensLeft = (int) usage.getScreensLeft();
+        String time = String.format(appLocale, "%02d:%02d", left / 60_000, (left / 1000) % 60);
+        String screenCount = getResources().getQuantityString(R.plurals.screens, screensLeft, screensLeft);
+        String counters = usage.isScreenLimitEnabled()
+                ? getString(R.string.time_and_screens_left, time, screenCount)
+                : getString(R.string.time_left_no_screen_limit, time);
         String status = scrollNoticeVisible
-                ? time + " · " + screenCount + " · LIMIT REACHED"
+                ? getString(R.string.screen_limit_notice, time, screenCount)
                 : counters;
         if (!status.contentEquals(remaining.getText())) remaining.setText(status);
         if (!counters.contentEquals(compactRemaining.getText())) compactRemaining.setText(counters);
@@ -424,6 +441,10 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     @Override protected void onResume() {
         super.onResume();
+        if (!appLocale.equals(resolveAppLocale())) {
+            recreate();
+            return;
+        }
         resumed = true;
         if (usage == null) return;
         usage.onResume(!settingsOpen);
