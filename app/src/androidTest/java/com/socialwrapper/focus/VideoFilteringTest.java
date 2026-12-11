@@ -21,9 +21,11 @@ import java.util.concurrent.atomic.AtomicReference;
 @SuppressWarnings("deprecation")
 public final class VideoFilteringTest extends InstrumentationTestCase {
     private static final String FACEBOOK_FIXTURE = "social-focus-facebook-1796392037557-b5e6a716.json";
+    private static final String FACEBOOK_COMMENTS_FIXTURE = "short-visit-facebook-1796909951980-cdde8822.json";
     private static final String X_FIXTURE = "social-focus-x-1796391987297-628f3d23.json";
     private static final String X_VIEWER_FIXTURE = "social-focus-x-1796400667360-0f22a9d5_full_screen_video.json";
     private static final String LINKEDIN_FIXTURE = "social-focus-linkedin-1796726750895-40504772.json";
+    private static final String LINKEDIN_COMMENTS_FIXTURE = "short-visit-linkedin-1796978309687-75793c69.json";
     private static final String INSTAGRAM_FIXTURE = "social-focus-instagram-1796733070756-09e7c056.json";
     private static final String INSTAGRAM_CAROUSEL_FIXTURE = "social-focus-instagram-1796739090610_carousels.json";
     private static final String INSTAGRAM_LONG_FEED_FIXTURE = "social-focus-instagram-1796739571247-32b8ec22.json";
@@ -73,6 +75,7 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
     private WebView page;
     private SocialBrowser browser;
     private SocialPreferences preferences;
+    private final AtomicReference<Boolean> bottomComposer = new AtomicReference<>();
 
     public void testFacebookInlineVideoHidesAndReturns() throws Exception {
         JSONObject initial = loadFixture(SocialSite.FACEBOOK, FACEBOOK_FIXTURE);
@@ -87,6 +90,49 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         JSONObject restored = setVideoHiding(false);
         assertEquals("One inline video remains after restoring it", 1, restored.getInt("players"));
         assertEquals("The video returns when hiding is off", 1, restored.getInt("visiblePlayers"));
+    }
+
+    public void testFacebookFixedCommentComposerKeepsNavigationButtonsPadded() throws Exception {
+        loadFixture(SocialSite.FACEBOOK, FACEBOOK_COMMENTS_FIXTURE);
+        matchCapturedViewport(FACEBOOK_COMMENTS_FIXTURE);
+        awaitBottomComposer(true, "A fixed comment composer must keep the buttons padded");
+
+        evaluate("""
+                (() => {
+                    const composer = document.querySelector('textarea').closest('[style*="position: fixed"]');
+                    composer.style.transform = 'translateY(100%)';
+                    document.body.appendChild(document.createElement('div'));
+                })()
+                """);
+        SystemClock.sleep(500);
+        assertEquals("A composer sliding away while scrolling must not release the padding",
+                Boolean.TRUE, bottomComposer.get());
+
+
+        evaluate("document.querySelector('textarea').closest('[style*=\"position: fixed\"]').remove()");
+        awaitBottomComposer(false, "The padding must drop once the composer is gone");
+    }
+
+    public void testLinkedInAppShellCommentComposerKeepsNavigationButtonsPadded() throws Exception {
+        loadFixture(SocialSite.LINKEDIN, LINKEDIN_COMMENTS_FIXTURE);
+        // The capture drops LinkedIn's full-height column that keeps the composer at the bottom.
+        evaluate("""
+                (() => {
+                    document.body.style.margin = '0';
+                    Object.assign(document.querySelector('main').style,
+                            {flexDirection: 'column', height: '100vh'});
+                    Object.assign(document.querySelector('[style*="height: 543.333px"]').style,
+                            {flex: '1 1 0', height: 'auto', minHeight: '0'});
+                })()
+                """);
+        matchCapturedViewport(LINKEDIN_COMMENTS_FIXTURE);
+        awaitBottomComposer(true, "A composer at the bottom of an app shell must keep the buttons padded");
+    }
+
+    public void testFacebookFeedDoesNotPadNavigationButtons() throws Exception {
+        loadFixture(SocialSite.FACEBOOK, FACEBOOK_FIXTURE);
+        SystemClock.sleep(500);
+        assertEquals(Boolean.FALSE, bottomComposer.get());
     }
 
     public void testXHidesVideoPostsAndKeepsOrdinaryPostsVisible() throws Exception {
@@ -404,6 +450,7 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
                     () -> {}, new SocialBrowser.PageListener() {
                 @Override public void onPageBackgroundChanged(int color) {}
                 @Override public void onPageSiteChanged(SocialSite site) {}
+                @Override public void onBottomComposerChanged(boolean pinned) { bottomComposer.set(pinned); }
             });
             page.loadDataWithBaseURL(url, html, "text/html", "UTF-8", url);
         });
@@ -439,6 +486,31 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
             browser.injectFilters();
         });
         return new JSONObject(evaluate(VIDEO_STATE));
+    }
+
+    // Captured fixed elements keep pixel offsets that only line up in the original viewport.
+    private void matchCapturedViewport(String fixture) throws Exception {
+        JSONObject viewport = readFixture(getInstrumentation().getContext(), fixture).getJSONObject("viewport");
+        int cssWidth = viewport.getInt("width");
+        int cssHeight = viewport.getInt("height");
+        float density = Float.parseFloat(evaluate("devicePixelRatio"));
+        getInstrumentation().runOnMainSync(() ->
+                page.layout(0, 0, Math.round(cssWidth * density), Math.round(cssHeight * density)));
+        long deadline = SystemClock.uptimeMillis() + 5_000;
+        while (!evaluate("innerHeight").equals(String.valueOf(cssHeight))) {
+            if (SystemClock.uptimeMillis() > deadline) {
+                throw new AssertionError("The WebView did not resize to the captured viewport");
+            }
+            SystemClock.sleep(50);
+        }
+    }
+
+    private void awaitBottomComposer(boolean pinned, String message) {
+        long deadline = SystemClock.uptimeMillis() + 3_000;
+        while (!Boolean.valueOf(pinned).equals(bottomComposer.get()) && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(50);
+        }
+        assertEquals(message, Boolean.valueOf(pinned), bottomComposer.get());
     }
 
     private String evaluate(String script) throws InterruptedException {

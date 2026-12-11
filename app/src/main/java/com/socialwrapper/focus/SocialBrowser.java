@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -24,6 +26,7 @@ final class SocialBrowser {
     interface PageListener {
         void onPageBackgroundChanged(int color);
         void onPageSiteChanged(SocialSite site);
+        void onBottomComposerChanged(boolean pinned);
     }
 
     private final Activity activity;
@@ -32,9 +35,11 @@ final class SocialBrowser {
     private final ScrollCallbacks scrollCallbacks;
     private final Runnable onScrollLimitAttempt;
     private final PageListener pageListener;
+    private final Handler mainThread = new Handler(Looper.getMainLooper());
     private final String pageFilters;
     private final String pageBackground;
     private final String topInset;
+    private final String bottomComposer;
     private boolean scrollLocked;
     private int topStatusInset;
 
@@ -51,6 +56,7 @@ final class SocialBrowser {
             pageFilters = ScriptAsset.read(webView.getContext(), "page-filters.js");
             pageBackground = ScriptAsset.read(webView.getContext(), "page-background.js");
             topInset = ScriptAsset.read(webView.getContext(), "top-status-inset.js");
+            bottomComposer = ScriptAsset.read(webView.getContext(), "bottom-composer.js");
         } catch (IOException error) {
             throw new IllegalStateException("Could not load bundled WebView scripts", error);
         }
@@ -97,6 +103,7 @@ final class SocialBrowser {
 
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 pageListener.onPageSiteChanged(SocialSite.forHost(Uri.parse(url).getHost()));
+                pageListener.onBottomComposerChanged(false);
             }
 
             @Override public void onPageCommitVisible(WebView view, String url) {
@@ -104,16 +111,19 @@ final class SocialBrowser {
                 applyFilters(true);
                 syncPageBackground();
                 if (topStatusInset > 0) injectTopStatusInset();
+                watchBottomComposer();
             }
 
             @Override public void onPageFinished(WebView view, String url) {
                 injectFilters();
                 syncPageBackground();
                 if (topStatusInset > 0) injectTopStatusInset();
+                watchBottomComposer();
             }
 
             @Override public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 if (topStatusInset > 0) injectTopStatusInset();
+                watchBottomComposer();
             }
         });
     }
@@ -148,6 +158,10 @@ final class SocialBrowser {
         webView.evaluateJavascript(topInset + "(" + topStatusInset + ")", null);
     }
 
+    private void watchBottomComposer() {
+        webView.evaluateJavascript(bottomComposer, null);
+    }
+
     void injectFilters() {
         applyFilters(false);
     }
@@ -174,6 +188,10 @@ final class SocialBrowser {
 
         @JavascriptInterface public void onScrollLimitAttempt() {
             onScrollLimitAttempt.run();
+        }
+
+        @JavascriptInterface public void onBottomComposerChanged(boolean pinned) {
+            mainThread.post(() -> pageListener.onBottomComposerChanged(pinned));
         }
     }
 }

@@ -89,7 +89,8 @@ final class SystemBars {
         }
     }
 
-    Layout layout(WindowInsets windowInsets, boolean edgeToEdgeFeed, boolean includeKeyboard, boolean padFeedBottom) {
+    Layout layout(WindowInsets windowInsets, boolean edgeToEdgeFeed, boolean includeKeyboard,
+                  boolean padFeedBottom, boolean bottomComposerPinned) {
         int statusBars = WindowInsets.Type.statusBars();
         int navigationBars = WindowInsets.Type.navigationBars();
         int cutout = WindowInsets.Type.displayCutout();
@@ -108,6 +109,8 @@ final class SystemBars {
         Insets padding = edgeToEdgeFeed
                 ? windowInsets.getInsetsIgnoringVisibility(safeTypes & ~navigationBars)
                 : safeInsets;
+        // A pinned composer must stay above the buttons, and the keyboard already lifts a focused one.
+        boolean keepFeedBottomPadded = bottomComposerPinned && !windowInsets.isVisible(WindowInsets.Type.ime());
         if (edgeToEdgeFeed) {
             // Side-mounted buttons still need native padding in landscape.
             int top = statusBackground == Color.TRANSPARENT
@@ -115,7 +118,8 @@ final class SystemBars {
                     : safeInsets.top;
             padding = Insets.of(Math.max(padding.left, navigationButtons.left),
                     Math.max(top, navigationButtons.top), Math.max(padding.right, navigationButtons.right),
-                    padFeedBottom && navigationBackdropVisible ? safeInsets.bottom : padding.bottom);
+                    keepFeedBottomPadded || padFeedBottom && navigationBackdropVisible
+                            ? safeInsets.bottom : padding.bottom);
         }
         if (includeKeyboard) {
             appliedTypes |= WindowInsets.Type.ime();

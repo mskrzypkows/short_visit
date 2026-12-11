@@ -41,6 +41,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private LinearLayout root;
     private SystemBars systemBars;
     private SocialSite pageSite;
+    private boolean bottomComposerPinned;
     private CollapsingHeader collapsingHeader;
     private TextView remaining;
     private TextView compactRemaining;
@@ -170,6 +171,12 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         updateChromeBackground();
     }
 
+    @Override public void onBottomComposerChanged(boolean pinned) {
+        if (bottomComposerPinned == pinned) return;
+        bottomComposerPinned = pinned;
+        root.requestApplyInsets();
+    }
+
     @Override public void onPageSiteChanged(SocialSite site) {
         if (site != null && preferences.getSelectedSite() != site) {
             activateSite(site);
@@ -208,7 +215,8 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         boolean edgeToEdgeFeed = !settingsOpen && !usage.isTimeLocked() && !isInMultiWindowMode();
         // LinkedIn anchors its bottom controls to the WebView's edge when they reappear.
         boolean padFeedBottom = pageSite == SocialSite.LINKEDIN;
-        SystemBars.Layout layout = systemBars.layout(windowInsets, edgeToEdgeFeed, settingsOpen, padFeedBottom);
+        SystemBars.Layout layout = systemBars.layout(windowInsets, edgeToEdgeFeed, settingsOpen, padFeedBottom,
+                bottomComposerPinned);
         Insets padding = layout.padding();
         root.setPadding(padding.left, padding.top, padding.right, padding.bottom);
         collapsingHeader.setTopInset(layout.feedTopInset());
