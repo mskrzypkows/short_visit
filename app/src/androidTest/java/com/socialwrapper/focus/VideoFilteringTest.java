@@ -186,6 +186,22 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         assertVerticalScrollBlocked(false);
     }
 
+    public void testFeedScrollLockSurvivesFilterReinjection() throws Exception {
+        loadFixture(SocialSite.X, X_FIXTURE);
+        String overflow = "getComputedStyle(document.documentElement).overflowY";
+        String unlocked = evaluate(overflow);
+        assertFalse("\"hidden\"".equals(unlocked));
+
+        getInstrumentation().runOnMainSync(() -> browser.setScrollLocked(true));
+        assertEquals("\"hidden\"", evaluate(overflow));
+        evaluate("document.getElementById('focus-scroll-lock').remove()");
+        setVideoHiding(true);
+        assertEquals("\"hidden\"", evaluate(overflow));
+
+        getInstrumentation().runOnMainSync(() -> browser.setScrollLocked(false));
+        assertEquals(unlocked, evaluate(overflow));
+    }
+
     public void testLinkedInHidesVideoPostsAndKeepsOrdinaryPostsVisible() throws Exception {
         loadFixture(SocialSite.LINKEDIN, LINKEDIN_FIXTURE);
         JSONObject initial = new JSONObject(evaluate(LINKEDIN_POST_STATE));

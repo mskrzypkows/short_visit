@@ -6,7 +6,9 @@ import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.test.InstrumentationTestCase;
 
+import java.text.SimpleDateFormat;
 import java.util.Calendar;
+import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
 
@@ -24,14 +26,16 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
             }
         };
         context.getSharedPreferences("social_focus", 0).edit().clear()
-                .putInt("site", SocialSite.FACEBOOK.id)
-                .putString("date", UsageManager.today()).putLong("used", 30_000)
-                .putLong("screens", 1000).putInt("dailyScreens", 2).putInt("dailyMinutes", 30)
-                .putBoolean("hideTrends", true).putBoolean("hideSearch", false).commit();
-        for (SocialSite site : SocialSite.values()) {
-            context.getSharedPreferences("social_focus_" + site.id, 0).edit().clear().commit();
-        }
+                .putInt("site", SocialSite.FACEBOOK.id).commit();
         settings = new SocialPreferences(context);
+        for (SocialSite site : SocialSite.values()) {
+            settings.forSite(site).edit().clear().commit();
+        }
+        settings.forSite(SocialSite.FACEBOOK).edit()
+                .putString("date", today()).putLong("used", 30_000).putLong("screens", 1000)
+                .putInt("dailyScreens", 2).putInt("dailyMinutes", 30).putBoolean("hideTrends", true).commit();
+        settings.forSite(SocialSite.X).edit()
+                .putInt("dailyScreens", 2).putInt("dailyMinutes", 30).putBoolean("hideTrends", true).commit();
         usage = new UsageManager(new UsageManager.Listener() {
             @Override public void onUsageChanged() {}
             @Override public void onTimeLimitReached() {}
@@ -106,7 +110,7 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertEquals("12 minut", polish.getResources().getQuantityString(R.plurals.minutes, 12, 12));
     }
 
-    public void testMigrationAndIndependentLimitsSurviveSwitching() {
+    public void testIndependentLimitsSurviveSwitching() {
         assertEquals(SocialSite.FACEBOOK, settings.getSelectedSite());
         assertEquals(60, usage.getResetMinutes());
         assertEquals(1L, usage.getScreensLeft());
@@ -165,6 +169,36 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertTrue(settings.filterEnabled("hideTrends"));
     }
 
+    public void testEmulatorUsageResetKeepsSettingsForEveryService() {
+        String date = today();
+        for (SocialSite site : SocialSite.values()) {
+            settings.forSite(site).edit().putString("date", date).putLong("used", 30_000)
+                    .putLong("screens", 1000).putLong("windowStart", 100_000)
+                    .putBoolean("hideVideos", true).putBoolean("limitProtection", true)
+                    .putInt("dailyMinutes", 30).putInt("pending_dailyMinutes", 40)
+                    .putString("pendingLimitChangesDate", date).apply();
+        }
+
+        settings.resetUsage();
+
+        for (SocialSite site : SocialSite.values()) {
+            SharedPreferences profile = settings.forSite(site);
+            assertFalse(profile.contains("date"));
+            assertFalse(profile.contains("used"));
+            assertFalse(profile.contains("screens"));
+            assertFalse(profile.contains("windowStart"));
+            assertTrue(profile.getBoolean("hideVideos", false));
+            assertTrue(profile.getBoolean("limitProtection", false));
+            assertEquals(30, profile.getInt("dailyMinutes", 0));
+            assertEquals(40, profile.getInt("pending_dailyMinutes", 0));
+            assertEquals(date, profile.getString("pendingLimitChangesDate", ""));
+        }
+    }
+
+    private static String today() {
+        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
+    }
+
     private static class TestClock extends UsageManager.Clock {
         long wall;
         long elapsed;
@@ -211,7 +245,7 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         session.setLimitProtectionEnabled(true);
         session.adjustDailyMinutes(12);
         assertEquals(30, session.getDailyMinutes());
-        assertEquals(42, session.getRequestedLimit(UsageManager.Limit.DAILY_MINUTES));
+        assertEquals(42, session.getRequestedLimit(UsageLimit.DAILY_MINUTES));
 
         session.adjustDailyMinutes(5);
         session.setScreenLimit(47);
@@ -225,9 +259,9 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
 
         session.setResetMinutes(120);
         assertEquals(60, session.getResetMinutes());
-        assertEquals(120, session.getRequestedLimit(UsageManager.Limit.RESET_MINUTES));
+        assertEquals(120, session.getRequestedLimit(UsageLimit.RESET_MINUTES));
         session.setScreenLimitEnabled(true);
-        assertEquals(1, session.getRequestedLimit(UsageManager.Limit.FEED_LIMIT_ENABLED));
+        assertEquals(1, session.getRequestedLimit(UsageLimit.FEED_LIMIT_ENABLED));
         session.onPause();
 
         settings.setSelectedSite(SocialSite.X);
@@ -243,7 +277,7 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertTrue(session.isLimitProtectionEnabled());
         assertEquals(30, session.getDailyMinutes());
         assertEquals(46, session.getScreenLimit());
-        assertEquals(47, session.getRequestedLimit(UsageManager.Limit.FEED_SCREENS));
+        assertEquals(47, session.getRequestedLimit(UsageLimit.FEED_SCREENS));
 
         clock.wall += 1_000;
         session = managerFor(clock);
@@ -253,7 +287,7 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
         assertTrue(session.isScreenLimitEnabled());
         session.setResetMinutes(15);
         assertEquals(120, session.getResetMinutes());
-        assertEquals(15, session.getRequestedLimit(UsageManager.Limit.RESET_MINUTES));
+        assertEquals(15, session.getRequestedLimit(UsageLimit.RESET_MINUTES));
     }
 
     public void testResetAndProtectionOffRespectWaitingPeriod() throws Throwable {
@@ -266,7 +300,7 @@ public final class ServiceLimitsTest extends InstrumentationTestCase {
             session.resetLimits();
             assertEquals(30, session.getDailyMinutes());
             assertEquals(2, session.getScreenLimit());
-            assertEquals(50, session.getRequestedLimit(UsageManager.Limit.FEED_SCREENS));
+            assertEquals(50, session.getRequestedLimit(UsageLimit.FEED_SCREENS));
             assertEquals(120, session.getResetMinutes());
             assertFalse(session.isScreenLimitEnabled());
 

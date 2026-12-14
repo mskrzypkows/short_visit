@@ -37,6 +37,7 @@ final class SocialBrowser {
     private final PageListener pageListener;
     private final Handler mainThread = new Handler(Looper.getMainLooper());
     private final String pageFilters;
+    private final String pageScroll;
     private final String pageBackground;
     private final String topInset;
     private final String bottomComposer;
@@ -54,6 +55,7 @@ final class SocialBrowser {
         this.pageListener = pageListener;
         try {
             pageFilters = ScriptAsset.read(webView.getContext(), "page-filters.js");
+            pageScroll = ScriptAsset.read(webView.getContext(), "page-scroll.js");
             pageBackground = ScriptAsset.read(webView.getContext(), "page-background.js");
             topInset = ScriptAsset.read(webView.getContext(), "top-status-inset.js");
             bottomComposer = ScriptAsset.read(webView.getContext(), "bottom-composer.js");
@@ -79,22 +81,10 @@ final class SocialBrowser {
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                String scheme = uri.getScheme();
-                if (!request.isForMainFrame()
-                        || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
-                    return false;
-                }
-
-                String host = uri.getHost();
-                boolean redirect = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && request.isRedirect();
-                if (host == null || SocialSite.forHost(host) != null || !request.hasGesture()
-                        || redirect || !"GET".equalsIgnoreCase(request.getMethod())) {
-                    return false;
-                }
+                if (!ExternalLinks.shouldOpenExternally(request)) return false;
 
                 try {
-                    activity.startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    activity.startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
                     return true;
                 } catch (ActivityNotFoundException ignored) {
                     return false;
@@ -167,8 +157,12 @@ final class SocialBrowser {
     }
 
     private void applyFilters(boolean playbackOnly) {
-        webView.evaluateJavascript(pageFilters + "(" + preferences.filterSettingsJson() + ","
-                + preferences.getSelectedSite().id + "," + scrollLocked + "," + playbackOnly + ")", null);
+        String scripts = pageFilters + "(" + preferences.filterSettingsJson() + "," + playbackOnly + ")";
+        if (!playbackOnly) {
+            scripts += ";\n" + pageScroll + "(" + preferences.getSelectedSite().id + "," + scrollLocked
+                    + "," + preferences.filterEnabled("blockVideoScroll") + ")";
+        }
+        webView.evaluateJavascript(scripts, null);
     }
 
     void setScrollLocked(boolean locked) {

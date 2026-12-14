@@ -107,7 +107,7 @@ final class SettingsPanel extends ScrollView {
     }
 
     private void addFeedLimitSwitch() {
-        UsageManager.Limit limit = UsageManager.Limit.FEED_LIMIT_ENABLED;
+        UsageLimit limit = UsageLimit.FEED_LIMIT_ENABLED;
         Switch scrolling = toggle(activity, R.string.limit_feed_scrolling, usage.getRequestedLimit(limit) != 0);
         limitControls.addView(scrolling);
         TextView status = pendingStatus();
@@ -121,7 +121,7 @@ final class SettingsPanel extends ScrollView {
 
     private void updateFeedLimitStatus(TextView status) {
         int state = usage.isScreenLimitEnabled() ? R.string.feed_limit_on : R.string.feed_limit_off;
-        updatePendingStatus(status, UsageManager.Limit.FEED_LIMIT_ENABLED, activity.getString(state));
+        updatePendingStatus(status, UsageLimit.FEED_LIMIT_ENABLED, activity.getString(state));
     }
 
     private void addLimitProtection() {
@@ -229,7 +229,7 @@ final class SettingsPanel extends ScrollView {
     }
 
     private void addScreenLimit() {
-        UsageManager.Limit limit = UsageManager.Limit.FEED_SCREENS;
+        UsageLimit limit = UsageLimit.FEED_SCREENS;
         EditText input = new EditText(activity);
         input.setId(View.generateViewId());
         input.setSingleLine(true);
@@ -287,7 +287,7 @@ final class SettingsPanel extends ScrollView {
     }
 
     private void addResetInterval() {
-        UsageManager.Limit limit = UsageManager.Limit.RESET_MINUTES;
+        UsageLimit limit = UsageLimit.RESET_MINUTES;
         int requested = usage.getRequestedLimit(limit);
         String[] labels = new String[RESET_MINUTES.length];
         int selected = 0;
@@ -312,7 +312,7 @@ final class SettingsPanel extends ScrollView {
     }
 
     private void addMinutesStepper() {
-        UsageManager.Limit limit = UsageManager.Limit.DAILY_MINUTES;
+        UsageLimit limit = UsageLimit.DAILY_MINUTES;
         limitControls.addView(label(activity, activity.getString(R.string.minutes_per_day), 16, true,
                 activity.getColor(R.color.primary_text)));
         LinearLayout row = new LinearLayout(activity);
@@ -333,7 +333,7 @@ final class SettingsPanel extends ScrollView {
     }
 
     private void adjustMinutes(int amount, TextView valueText, TextView status) {
-        UsageManager.Limit limit = UsageManager.Limit.DAILY_MINUTES;
+        UsageLimit limit = UsageLimit.DAILY_MINUTES;
         usage.adjustDailyMinutes(amount);
         valueText.setText(quantity(activity, R.plurals.minutes, usage.getRequestedLimit(limit)));
         updatePendingStatus(status, limit, quantity(activity, R.plurals.minutes, usage.getDailyMinutes()));
@@ -343,7 +343,7 @@ final class SettingsPanel extends ScrollView {
         return label(activity, "", 14, false, activity.getColor(R.color.secondary_text));
     }
 
-    private void updatePendingStatus(TextView status, UsageManager.Limit limit, String currentValue) {
+    private void updatePendingStatus(TextView status, UsageLimit limit, String currentValue) {
         boolean pending = usage.getRequestedLimit(limit) != usage.getLimit(limit);
         status.setVisibility(pending ? View.VISIBLE : View.GONE);
         if (pending) status.setText(activity.getString(R.string.limit_change_pending, currentValue));

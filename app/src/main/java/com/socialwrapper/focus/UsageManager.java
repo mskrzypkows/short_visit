@@ -1,50 +1,12 @@
 package com.socialwrapper.focus;
 
-import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 
-import java.text.ParsePosition;
-import java.text.SimpleDateFormat;
-import java.util.Calendar;
-import java.util.Date;
-import java.util.Locale;
 import java.util.TimeZone;
 
 final class UsageManager {
-    private static final long INACTIVE = -1;
-    private static final String LIMIT_PROTECTION = "limitProtection";
-    private static final String PENDING_DATE = "pendingLimitChangesDate";
-    private static final String PENDING_PROTECTION_OFF = "pendingLimitProtectionOff";
-
-    enum Limit {
-        DAILY_MINUTES("dailyMinutes", 25),
-        FEED_SCREENS("dailyScreens", 50),
-        RESET_MINUTES("resetMinutes", 60),
-        FEED_LIMIT_ENABLED("screenLimitEnabled", 1);
-
-        private final String key;
-        private final int defaultValue;
-
-        Limit(String key, int defaultValue) {
-            this.key = key;
-            this.defaultValue = defaultValue;
-        }
-
-        private String pendingKey() { return "pending_" + key; }
-
-        private int read(SharedPreferences preferences) {
-            if (this == FEED_LIMIT_ENABLED) return preferences.getBoolean(key, true) ? 1 : 0;
-            return preferences.getInt(key, defaultValue);
-        }
-
-        private void write(SharedPreferences.Editor editor, int value) {
-            if (this == FEED_LIMIT_ENABLED) editor.putBoolean(key, value != 0);
-            else editor.putInt(key, value);
-        }
-    }
-
     interface Listener {
         void onUsageChanged();
         void onTimeLimitReached();
@@ -59,18 +21,12 @@ final class UsageManager {
     private final Clock clock;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Listener listener;
-    private SharedPreferences preferences;
+    private final DailyUsage dailyUsage = new DailyUsage();
+    private final ScrollBudget scrollBudget = new ScrollBudget();
+    private UsageStore store;
     private SocialSite site;
-    private long usedMillis;
-    private long screensUsed;
     private boolean scrollUsageDirty;
-    private long windowStart;
     private boolean countForegroundUse;
-    private long foregroundStartedElapsed = INACTIVE;
-    private long dayStart;
-    private long nextMidnight;
-    private TimeZone dayTimeZone;
-    private String currentDate;
     private volatile boolean timeLocked;
 
     private final Runnable updateScrollUsage = this::saveAndReportScrollUsage;
@@ -98,17 +54,12 @@ final class UsageManager {
         this.clock = clock;
     }
 
-    static String today() {
-        return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date());
-    }
-
     synchronized void selectSite(SocialPreferences settings) {
-        if (preferences != null) onPause();
+        if (store != null) onPause();
         site = settings.getSelectedSite();
-        preferences = settings.forSite(site);
-        usedMillis = preferences.getLong("used", 0);
-        screensUsed = preferences.getLong("screens", 0);
-        windowStart = preferences.getLong("windowStart", 0);
+        store = settings.usageStore(site);
+        dailyUsage.restore(store.usedMillis());
+        scrollBudget.restore(store.windowStart(), store.screensUsed());
         long now = clock.wallMillis();
         refreshDay(now, clock.timeZone());
         refreshScrollWindow(now);
@@ -116,82 +67,46 @@ final class UsageManager {
 
     private boolean refreshDayIfNeeded(long now) {
         TimeZone timeZone = clock.timeZone();
-        if (now >= dayStart && now < nextMidnight && timeZone.equals(dayTimeZone)) return false;
+        if (dailyUsage.isCurrentDay(now, timeZone)) return false;
         refreshDay(now, timeZone);
         return true;
     }
 
     private synchronized void refreshDay(long now, TimeZone timeZone) {
-        dayTimeZone = timeZone;
-        Calendar midnight = Calendar.getInstance(timeZone, Locale.US);
-        midnight.setTimeInMillis(now);
-        setMidnight(midnight);
-        dayStart = midnight.getTimeInMillis();
-        SimpleDateFormat localDate = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
-        localDate.setTimeZone(timeZone);
-        currentDate = localDate.format(new Date(now));
-        applyPendingLimits(localDate);
-        if (!currentDate.equals(preferences.getString("date", ""))) {
-            usedMillis = 0;
-            if (foregroundStartedElapsed != INACTIVE) {
-                // Charge at most the active session and the part of it since local midnight.
-                long sinceMidnight = now - dayStart;
-                foregroundStartedElapsed = Math.max(foregroundStartedElapsed, clock.elapsedMillis() - sinceMidnight);
-            }
-            preferences.edit().putString("date", currentDate).putLong("used", 0).apply();
-        }
-        midnight.add(Calendar.DAY_OF_MONTH, 1);
-        setMidnight(midnight);
-        nextMidnight = midnight.getTimeInMillis();
-        timeLocked = usedMillis >= getDailyMinutes() * 60_000L;
+        boolean resetDailyTime = dailyUsage.refreshDay(now, timeZone, store.date(), clock.elapsedMillis());
+        applyPendingLimits(timeZone);
+        if (resetDailyTime) store.resetDailyTime(getCurrentDate());
+        timeLocked = getTimeLeft(0) == 0;
     }
 
-    private static void setMidnight(Calendar calendar) {
-        calendar.set(Calendar.HOUR_OF_DAY, 0);
-        calendar.set(Calendar.MINUTE, 0);
-        calendar.set(Calendar.SECOND, 0);
-        calendar.set(Calendar.MILLISECOND, 0);
-    }
-
-    private void applyPendingLimits(SimpleDateFormat localDate) {
-        String queuedDate = preferences.getString(PENDING_DATE, "");
-        if (queuedDate.isEmpty() || currentDate.compareTo(queuedDate) <= 0) return;
-        if (preferences.contains(Limit.RESET_MINUTES.pendingKey())) {
+    private void applyPendingLimits(TimeZone timeZone) {
+        String queuedDate = store.pendingDate();
+        if (queuedDate.isEmpty() || getCurrentDate().compareTo(queuedDate) <= 0) return;
+        if (store.hasPendingLimit(UsageLimit.RESET_MINUTES)) {
             // Reconcile renewals under the old interval through the first midnight after the edit.
-            Date queuedDay = localDate.parse(queuedDate, new ParsePosition(0));
-            if (queuedDay != null) {
-                Calendar cutover = Calendar.getInstance(localDate.getTimeZone(), Locale.US);
-                cutover.setTime(queuedDay);
-                cutover.add(Calendar.DAY_OF_MONTH, 1);
-                setMidnight(cutover);
-                long cutoverMillis = cutover.getTimeInMillis();
-                if (windowStart != 0 && cutoverMillis >= windowStart) refreshScrollWindow(cutoverMillis);
-            }
+            Long cutover = DailyUsage.midnightAfter(queuedDate, timeZone);
+            long start = scrollBudget.windowStart();
+            if (cutover != null && start != 0 && cutover >= start) refreshScrollWindow(cutover);
         }
-        SharedPreferences.Editor editor = preferences.edit().remove(PENDING_DATE);
-        for (Limit limit : Limit.values()) {
-            if (preferences.contains(limit.pendingKey())) {
-                limit.write(editor, getRequestedLimit(limit));
-                editor.remove(limit.pendingKey());
+        UsageStore.LimitEdits edits = store.editLimits();
+        edits.clearPendingDate();
+        for (UsageLimit limit : UsageLimit.values()) {
+            if (store.hasPendingLimit(limit)) {
+                edits.setEffective(limit, getRequestedLimit(limit));
+                edits.clearPending(limit);
             }
         }
         if (isProtectionOffPending()) {
-            editor.remove(PENDING_PROTECTION_OFF).putBoolean(LIMIT_PROTECTION, false);
+            edits.setProtectionOffPending(false);
+            edits.setProtection(false);
         }
-        editor.apply();
+        edits.apply();
     }
 
     private synchronized void refreshScrollWindow(long now) {
-        long period = getResetMinutes() * 60_000L;
-        if (windowStart == 0 || now < windowStart) {
-            windowStart = now;
-        } else if (now - windowStart >= period) {
-            windowStart = now - (now - windowStart) % period;
-            screensUsed = 0;
-        } else {
-            return;
+        if (scrollBudget.refresh(now, getResetMinutes())) {
+            store.saveWindow(scrollBudget.windowStart(), scrollBudget.screensUsed());
         }
-        preferences.edit().putLong("windowStart", windowStart).putLong("screens", screensUsed).apply();
     }
 
     void onResume(boolean countForegroundUse) {
@@ -206,53 +121,44 @@ final class UsageManager {
     }
 
     private void startForegroundTimer() {
-        if (!timeLocked && foregroundStartedElapsed == INACTIVE) {
-            foregroundStartedElapsed = clock.elapsedMillis();
-        }
+        if (!timeLocked) dailyUsage.start(clock.elapsedMillis());
     }
 
     void onPause() {
         handler.removeCallbacks(ticker);
         saveScrollUsage();
-        long now = clock.wallMillis();
-        refreshDayIfNeeded(now);
+        refreshDayIfNeeded(clock.wallMillis());
         persistTime();
     }
 
     private void persistTime() {
-        usedMillis += getElapsedForegroundMillis();
-        foregroundStartedElapsed = INACTIVE;
-        preferences.edit().putLong("used", usedMillis).apply();
-        timeLocked = usedMillis >= getDailyMinutes() * 60_000L;
+        store.saveTime(dailyUsage.stop(clock.elapsedMillis()));
+        timeLocked = getTimeLeft(0) == 0;
     }
 
-    // Return the allowed distance when locking, or -1 to continue scrolling.
     synchronized double recordScroll(int sourceSite, double delta, double viewport) {
         if (sourceSite != site.id) return -1;
         if (timeLocked) return 0;
         if (!isScreenLimitEnabled()) return -1;
         refreshScrollWindow(clock.wallMillis());
-        long remaining = getScreenLimit() * 1000L - screensUsed;
-        if (remaining <= 0) return 0;
-        double height = Math.max(1, viewport);
-        long scrolled = Math.max(0, (long) Math.floor(delta / height * 1000));
-        if (scrolled == 0) return -1;
-        screensUsed += Math.min(remaining, scrolled);
-        boolean reachedLimit = scrolled >= remaining;
-        if (reachedLimit) {
-            handler.removeCallbacks(updateScrollUsage);
-            handler.post(updateScrollUsage);
-        } else if (!scrollUsageDirty) {
-            handler.postDelayed(updateScrollUsage, 250);
+        long previous = scrollBudget.screensUsed();
+        double allowed = scrollBudget.record(getScreenLimit(), delta, viewport);
+        if (scrollBudget.screensUsed() != previous) {
+            if (allowed >= 0) {
+                handler.removeCallbacks(updateScrollUsage);
+                handler.post(updateScrollUsage);
+            } else if (!scrollUsageDirty) {
+                handler.postDelayed(updateScrollUsage, 250);
+            }
+            scrollUsageDirty = true;
         }
-        scrollUsageDirty = true;
-        return reachedLimit ? remaining * height / 1000 : -1;
+        return allowed;
     }
 
     private synchronized void saveScrollUsage() {
         if (!scrollUsageDirty) return;
         handler.removeCallbacks(updateScrollUsage);
-        preferences.edit().putLong("screens", screensUsed).apply();
+        store.saveScreens(scrollBudget.screensUsed());
         scrollUsageDirty = false;
     }
 
@@ -262,53 +168,53 @@ final class UsageManager {
     }
 
     void setScreenLimitEnabled(boolean enabled) {
-        setLimit(Limit.FEED_LIMIT_ENABLED, enabled ? 1 : 0);
+        setLimit(UsageLimit.FEED_LIMIT_ENABLED, enabled ? 1 : 0);
     }
 
     void setScreenLimit(int screens) {
-        setLimit(Limit.FEED_SCREENS, screens);
+        setLimit(UsageLimit.FEED_SCREENS, screens);
     }
 
     void setResetMinutes(int minutes) {
-        setLimit(Limit.RESET_MINUTES, minutes);
+        setLimit(UsageLimit.RESET_MINUTES, minutes);
     }
 
     synchronized int adjustDailyMinutes(int amount) {
         refreshDayIfNeeded(clock.wallMillis());
-        setLimit(Limit.DAILY_MINUTES, getRequestedLimit(Limit.DAILY_MINUTES) + amount);
+        setLimit(UsageLimit.DAILY_MINUTES, getRequestedLimit(UsageLimit.DAILY_MINUTES) + amount);
         return getDailyMinutes();
     }
 
-    synchronized void setLimit(Limit limit, int value) {
+    private synchronized void setLimit(UsageLimit limit, int value) {
         long now = clock.wallMillis();
         refreshDayIfNeeded(now);
-        if (limit != Limit.FEED_LIMIT_ENABLED) value = Math.max(1, value);
-        if (limit == Limit.DAILY_MINUTES) value = Math.min(240, value);
-        SharedPreferences.Editor editor = preferences.edit();
-        changeLimit(editor, limit, value);
-        editor.apply();
+        if (limit != UsageLimit.FEED_LIMIT_ENABLED) value = Math.max(1, value);
+        if (limit == UsageLimit.DAILY_MINUTES) value = Math.min(240, value);
+        UsageStore.LimitEdits edits = store.editLimits();
+        changeLimit(edits, limit, value);
+        edits.apply();
         limitsChanged(now);
     }
 
     synchronized void resetLimits() {
         long now = clock.wallMillis();
         refreshDayIfNeeded(now);
-        SharedPreferences.Editor editor = preferences.edit();
-        for (Limit limit : Limit.values()) changeLimit(editor, limit, limit.defaultValue);
-        editor.apply();
+        UsageStore.LimitEdits edits = store.editLimits();
+        for (UsageLimit limit : UsageLimit.values()) changeLimit(edits, limit, limit.defaultValue);
+        edits.apply();
         limitsChanged(now);
     }
 
-    private void changeLimit(SharedPreferences.Editor editor, Limit limit, int value) {
+    private void changeLimit(UsageStore.LimitEdits edits, UsageLimit limit, int value) {
         if (getLimit(limit) != value) {
             if (isLimitProtectionEnabled()) {
-                editor.putInt(limit.pendingKey(), value);
-                markPendingDate(editor);
+                edits.setPending(limit, value);
+                markPendingDate(edits);
                 return;
             }
-            limit.write(editor, value);
+            edits.setEffective(limit, value);
         }
-        editor.remove(limit.pendingKey());
+        edits.clearPending(limit);
     }
 
     private void limitsChanged(long now) {
@@ -317,50 +223,49 @@ final class UsageManager {
         listener.onUsageChanged();
     }
 
-    boolean isLimitProtectionEnabled() { return preferences.getBoolean(LIMIT_PROTECTION, false); }
-    boolean isProtectionOffPending() { return preferences.getBoolean(PENDING_PROTECTION_OFF, false); }
+    boolean isLimitProtectionEnabled() { return store.isLimitProtectionEnabled(); }
+    boolean isProtectionOffPending() { return store.isProtectionOffPending(); }
 
     synchronized void setLimitProtectionEnabled(boolean enabled) {
         refreshDayIfNeeded(clock.wallMillis());
-        SharedPreferences.Editor editor = preferences.edit();
+        UsageStore.LimitEdits edits = store.editLimits();
         if (enabled) {
-            editor.putBoolean(LIMIT_PROTECTION, true).remove(PENDING_PROTECTION_OFF);
+            edits.setProtection(true);
+            edits.setProtectionOffPending(false);
         } else if (isLimitProtectionEnabled()) {
-            editor.putBoolean(PENDING_PROTECTION_OFF, true);
-            markPendingDate(editor);
+            edits.setProtectionOffPending(true);
+            markPendingDate(edits);
         }
-        editor.apply();
+        edits.apply();
     }
 
-    private void markPendingDate(SharedPreferences.Editor editor) {
-        String queuedDate = preferences.getString(PENDING_DATE, "");
-        if (currentDate.compareTo(queuedDate) > 0) editor.putString(PENDING_DATE, currentDate);
+    private void markPendingDate(UsageStore.LimitEdits edits) {
+        if (getCurrentDate().compareTo(store.pendingDate()) > 0) edits.setPendingDate(getCurrentDate());
     }
 
-    String getCurrentDate() { return currentDate; }
-    int getLimit(Limit limit) { return limit.read(preferences); }
-    int getRequestedLimit(Limit limit) {
-        return preferences.getInt(limit.pendingKey(), getLimit(limit));
-    }
+    String getCurrentDate() { return dailyUsage.currentDate(); }
+    int getLimit(UsageLimit limit) { return store.getLimit(limit); }
+    int getRequestedLimit(UsageLimit limit) { return store.getRequestedLimit(limit); }
 
-    int getDailyMinutes() { return getLimit(Limit.DAILY_MINUTES); }
-    int getScreenLimit() { return getLimit(Limit.FEED_SCREENS); }
-    int getResetMinutes() { return getLimit(Limit.RESET_MINUTES); }
-    boolean isScreenLimitEnabled() { return getLimit(Limit.FEED_LIMIT_ENABLED) != 0; }
+    int getDailyMinutes() { return getLimit(UsageLimit.DAILY_MINUTES); }
+    int getScreenLimit() { return getLimit(UsageLimit.FEED_SCREENS); }
+    int getResetMinutes() { return getLimit(UsageLimit.RESET_MINUTES); }
+    boolean isScreenLimitEnabled() { return getLimit(UsageLimit.FEED_LIMIT_ENABLED) != 0; }
     boolean isTimeLocked() { return timeLocked; }
+
     synchronized boolean isScreensLocked() {
-        return isScreenLimitEnabled() && screensUsed >= getScreenLimit() * 1000L;
+        return isScreenLimitEnabled() && scrollBudget.isExhausted(getScreenLimit());
     }
 
     long getTimeLeft(long elapsed) {
-        return Math.max(0, getDailyMinutes() * 60_000L - usedMillis - elapsed);
+        return dailyUsage.remaining(getDailyMinutes(), elapsed);
     }
 
     synchronized long getScreensLeft() {
-        return Math.max(0, (getScreenLimit() * 1000L - screensUsed + 999) / 1000);
+        return scrollBudget.screensLeft(getScreenLimit());
     }
 
     long getElapsedForegroundMillis() {
-        return foregroundStartedElapsed == INACTIVE ? 0 : clock.elapsedMillis() - foregroundStartedElapsed;
+        return dailyUsage.elapsed(clock.elapsedMillis());
     }
 }

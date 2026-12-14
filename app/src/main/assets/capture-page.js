@@ -91,7 +91,7 @@
     }
 
     // Measure the site's layout without the wrapper's stylesheet overrides.
-    const focusSheets = ['focus-style', 'focus-status-inset']
+    const focusSheets = ['focus-style', 'focus-scroll-lock', 'focus-status-inset']
         .map(id => document.getElementById(id)?.sheet)
         .filter(sheet => sheet && !sheet.disabled);
     try {
@@ -105,7 +105,7 @@
             viewport: {width: innerWidth, height: innerHeight, devicePixelRatio},
             scrollY,
             filters: {
-                installed: window.__focusInstalled === true,
+                installed: window.__focusFiltersInstalled === true && window.__focusScrollInstalled === true,
                 blockVideoScroll: window.__focusVideoScrollEnabled === true,
                 touchStats: window.__focusTouchStats ?? null
             },

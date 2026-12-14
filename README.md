@@ -29,8 +29,8 @@ Short Visit requires Android 6.0 or newer.
 
 Short Visit checks for updates on GitHub when opened, at most once every 24 hours. You can also
 choose **Menu → Settings → Check for updates** at any time. When an update is available, tap
-**Download APK**, open the downloaded file, and confirm the update in Android. Your settings and
-usage are kept. Use the installation steps above to install the first release with update checking.
+**Download APK**, open the downloaded file, and confirm the update in Android. Use the installation
+steps above to install the first release with update checking.
 
 ## Defaults
 
@@ -45,11 +45,7 @@ The scroll counter measures downward movement in viewport heights. Scrolling bac
 
 ## Code structure
 
-- `SocialFocusActivity` wires the screen and lifecycle together for the release app.
-- `SocialBrowser` configures the WebView, external-link handling, feed filters, and scroll bridge.
-- `UsageManager` owns daily usage, limits, persistence, and foreground timing.
-- `SettingsPanel` builds the settings UI, while `SocialPreferences` reads and writes saved site and filter options.
-- `MenuIconDrawable` draws the menu icons.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the main flows, state ownership, and component dependencies.
 
 ## Build in Docker
 

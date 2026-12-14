@@ -10,7 +10,6 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -43,8 +42,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private SocialSite pageSite;
     private boolean bottomComposerPinned;
     private CollapsingHeader collapsingHeader;
-    private TextView remaining;
-    private TextView compactRemaining;
+    private UsageDisplay usageDisplay;
     private SettingsPanel settingsPanel;
     private int pageBackground;
     private int chromeBackground;
@@ -52,11 +50,6 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     private AlertDialog advancedSettings;
     private boolean resumed;
     private boolean showingTimeLock;
-    private boolean scrollNoticeVisible;
-    private final Runnable hideScrollNotice = () -> {
-        scrollNoticeVisible = false;
-        updateCounters();
-    };
 
     @Override protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
@@ -85,18 +78,14 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         releaseUpdates = new ReleaseUpdates(this);
         pageBackground = chromeBackground = getColor(R.color.surface);
         usage = new UsageManager(new UsageManager.Listener() {
-            @Override public void onUsageChanged() { updateCounters(); }
+            @Override public void onUsageChanged() { updateUsage(); }
             @Override public void onTimeLimitReached() {
                 showTimeLock();
-                Toast.makeText(SocialFocusActivity.this, R.string.daily_browsing_limit_reached,
-                        Toast.LENGTH_LONG).show();
+                usageDisplay.showTimeLimitNotice();
             }
         });
         if (saved == null && getIntent().getBooleanExtra("resetDailyUsage", false)) {
-            for (SocialSite site : SocialSite.values()) {
-                preferences.forSite(site).edit().remove("date").remove("used")
-                        .remove("screens").remove("windowStart").apply();
-            }
+            preferences.resetUsage();
         }
         usage.selectSite(preferences);
         buildInterface();
@@ -110,7 +99,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
             openSettings();
             if (saved.getBoolean("advancedSettingsOpen")) openAdvancedSettings();
         }
-        updateCounters();
+        updateUsage();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -145,25 +134,14 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         menuButton.setPadding(0, 0, 0, 0);
         header.addView(menuButton, new LinearLayout.LayoutParams(dp(48), dp(44)));
         menuButton.setOnClickListener(v -> showMenu(menuButton));
-        remaining = label("", 13, true, Color.rgb(204, 201, 255));
-        remaining.setSingleLine(true);
-        remaining.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        remaining.setPadding(dp(12), dp(8), 0, dp(8));
-        header.addView(remaining, new LinearLayout.LayoutParams(0, -2, 1));
+        usageDisplay = new UsageDisplay(header, appLocale, this::updateUsage);
         webView = new WebView(this);
         webView.setBackgroundColor(getColor(R.color.surface));
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        compactRemaining = label("", 12, true, getColor(R.color.primary_text));
-        compactRemaining.setSingleLine(true);
-        compactRemaining.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        compactRemaining.setPadding(dp(9), dp(3), dp(9), dp(3));
-        GradientDrawable badge = new GradientDrawable();
-        badge.setColor(getColor(R.color.badge));
-        badge.setCornerRadius(dp(12));
-        compactRemaining.setBackground(badge);
         browser = new SocialBrowser(this, webView, preferences,
                 usage::recordScroll, () -> handler.post(this::showScrollLimitNotice), this);
-        collapsingHeader = new CollapsingHeader(root, header, compactRemaining, webView, browser, usage, systemBars);
+        collapsingHeader = new CollapsingHeader(root, header, usageDisplay.compactView(),
+                webView, browser, usage, systemBars);
     }
 
     @Override public void onPageBackgroundChanged(int color) {
@@ -203,7 +181,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
             getWindow().setBackgroundDrawable(new ColorDrawable(color));
         }
         systemBars.updateAppearance(isLightBackground(chromeBackground));
-        updateCounters();
+        updateUsage();
     }
 
     private static boolean isLightBackground(int color) {
@@ -302,7 +280,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
 
     private void activateSite(SocialSite site) {
         showingTimeLock = false;
-        scrollNoticeVisible = false;
+        usageDisplay.clearScrollNotice();
         preferences.setSelectedSite(site);
         usage.selectSite(preferences);
         if (resumed) usage.onResume(!settingsOpen);
@@ -318,7 +296,7 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         collapsingHeader.setFeedVisible(false);
         usage.onPause();
         if (resumed) usage.onResume(false);
-        updateCounters();
+        updateUsage();
         settingsPanel = new SettingsPanel(this, preferences, usage, new SettingsPanel.Listener() {
             @Override public void onAdvancedSettings() { openAdvancedSettings(); }
             @Override public void onCheckForUpdates() { releaseUpdates.checkNow(); }
@@ -346,6 +324,8 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
     @Override protected void onDestroy() {
         if (advancedSettings != null) advancedSettings.dismiss();
         releaseUpdates.dismissPrompt();
+        usageDisplay.clearScrollNotice();
+        handler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
@@ -374,34 +354,15 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         updateChromeBackground();
         collapsingHeader.show();
         updateSystemBars();
-        webView.loadDataWithBaseURL(null, lockHtml(), "text/html", "UTF-8", null);
+        usageDisplay.showTimeLock(webView);
     }
 
     private void showScrollLimitNotice() {
-        if (!usage.isScreensLocked() || scrollNoticeVisible) return;
-        scrollNoticeVisible = true;
-        if (!collapsingHeader.isVisible()) {
-            Toast.makeText(this, R.string.feed_scroll_limit_reached, Toast.LENGTH_SHORT).show();
-        }
-        updateCounters();
-        handler.removeCallbacks(hideScrollNotice);
-        handler.postDelayed(hideScrollNotice, 3500);
+        if (usage.isScreensLocked()) usageDisplay.showScrollLimitNotice(collapsingHeader.isVisible());
     }
 
-    private String lockHtml() {
-        return "<html lang='" + appLocale.getLanguage()
-                + "'><meta name='color-scheme' content='light dark'><meta name='viewport' content='width=device-width,initial-scale=1'><body style='margin:0;background:" + cssColor(R.color.surface)
-                + ";color:" + cssColor(R.color.primary_text) + ";font:16px sans-serif;display:grid;place-items:center;height:100vh;text-align:center'><main><h1>"
-                + getString(R.string.daily_browsing_time_reached) + "</h1><p>"
-                + getString(R.string.time_lock_reset_info) + "</p></main></body></html>";
-    }
-
-    private String cssColor(int colorResource) {
-        return String.format(Locale.ROOT, "#%06x", getColor(colorResource) & 0xFFFFFF);
-    }
-
-    private void updateCounters() {
-        if (remaining == null || usage == null) return;
+    private void updateUsage() {
+        if (usageDisplay == null || usage == null) return;
         if (settingsPanel != null) settingsPanel.refreshLimitsIfDayChanged();
         if (showingTimeLock && !settingsOpen && !usage.isTimeLocked()) {
             showingTimeLock = false;
@@ -411,30 +372,8 @@ abstract class SocialFocusActivity extends Activity implements SocialBrowser.Pag
         }
         boolean screensLocked = usage.isScreensLocked();
         if (browser != null) browser.setScrollLocked(screensLocked);
-        if (scrollNoticeVisible && !screensLocked) {
-            scrollNoticeVisible = false;
-            handler.removeCallbacks(hideScrollNotice);
-        }
-        long elapsed = usage.getElapsedForegroundMillis();
-        long left = usage.getTimeLeft(elapsed);
-        int screensLeft = (int) usage.getScreensLeft();
-        String time = String.format(appLocale, "%02d:%02d", left / 60_000, (left / 1000) % 60);
-        String screenCount = getResources().getQuantityString(R.plurals.screens, screensLeft, screensLeft);
-        String counters = usage.isScreenLimitEnabled()
-                ? getString(R.string.time_and_screens_left, time, screenCount)
-                : getString(R.string.time_left_no_screen_limit, time);
-        String status = scrollNoticeVisible
-                ? getString(R.string.screen_limit_notice, time, screenCount)
-                : counters;
-        if (!status.contentEquals(remaining.getText())) remaining.setText(status);
-        if (!counters.contentEquals(compactRemaining.getText())) compactRemaining.setText(counters);
-        boolean darkText = isLightBackground(chromeBackground);
-        int color = scrollNoticeVisible
-                ? (darkText ? 0xFF874105 : 0xFFFFBE60)
-                : (darkText ? 0xFF26233F : 0xFFCCC9FF);
-        if (remaining.getCurrentTextColor() != color) remaining.setTextColor(color);
-        int badgeColor = getColor(scrollNoticeVisible ? R.color.notice : R.color.primary_text);
-        if (compactRemaining.getCurrentTextColor() != badgeColor) compactRemaining.setTextColor(badgeColor);
+        usageDisplay.render(usage.getTimeLeft(usage.getElapsedForegroundMillis()), (int) usage.getScreensLeft(),
+                usage.isScreenLimitEnabled(), screensLocked, isLightBackground(chromeBackground));
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {

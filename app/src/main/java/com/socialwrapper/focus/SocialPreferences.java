@@ -39,26 +39,6 @@ final class SocialPreferences {
         for (SocialSite site : SocialSite.values()) {
             if (site.id == global.getInt("site", 0)) selectedSite = site;
         }
-        for (SocialSite site : SocialSite.values()) {
-            SharedPreferences prefs = forSite(site);
-            if (prefs.contains("initialized")) continue;
-            SharedPreferences.Editor editor = prefs.edit();
-            for (String key : new String[]{"hideSearch", "hideTrends", "hideVideos",
-                    "blockVideoScroll", "screenLimitEnabled"}) {
-                if (global.contains(key)) editor.putBoolean(key, global.getBoolean(key, false));
-            }
-            for (String key : new String[]{"dailyMinutes", "dailyScreens"}) {
-                if (global.contains(key)) editor.putInt(key, global.getInt(key, 0));
-            }
-            if (site == selectedSite) {
-                editor.putString("date", global.getString("date", ""));
-                editor.putLong("used", global.getLong("used", 0));
-                if (UsageManager.today().equals(global.getString("date", ""))) {
-                    editor.putLong("screens", global.getLong("screens", 0));
-                }
-            }
-            editor.putBoolean("initialized", true).apply();
-        }
         profile = forSite(selectedSite);
     }
 
@@ -98,6 +78,14 @@ final class SocialPreferences {
         return context.getSharedPreferences("social_focus_" + site.id, Context.MODE_PRIVATE);
     }
 
+    UsageStore usageStore(SocialSite site) {
+        return new UsageStore(forSite(site));
+    }
+
+    void resetUsage() {
+        for (SocialSite site : SocialSite.values()) usageStore(site).resetUsage();
+    }
+
     SocialSite getSelectedSite() { return selectedSite; }
 
     void setSelectedSite(SocialSite site) {
@@ -122,7 +110,6 @@ final class SocialPreferences {
     String filterSettingsJson() {
         return "{search:" + filterEnabled("hideSearch")
                 + ",trends:" + filterEnabled("hideTrends")
-                + ",videos:" + filterEnabled("hideVideos")
-                + ",blockVideoScroll:" + filterEnabled("blockVideoScroll") + "}";
+                + ",videos:" + filterEnabled("hideVideos") + "}";
     }
 }
