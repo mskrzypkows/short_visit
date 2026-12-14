@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public final class VideoFilteringTest extends InstrumentationTestCase {
     private static final String FACEBOOK_FIXTURE = "social-focus-facebook-1796392037557-b5e6a716.json";
     private static final String FACEBOOK_COMMENTS_FIXTURE = "short-visit-facebook-1796909951980-cdde8822.json";
+    private static final String FACEBOOK_TALL_VIDEO_FIXTURE = "short-visit-facebook-1797068073083-49b15495.json";
     private static final String X_FIXTURE = "social-focus-x-1796391987297-628f3d23.json";
     private static final String X_VIEWER_FIXTURE = "social-focus-x-1796400667360-0f22a9d5_full_screen_video.json";
     private static final String LINKEDIN_FIXTURE = "social-focus-linkedin-1796726750895-40504772.json";
@@ -90,6 +91,21 @@ public final class VideoFilteringTest extends InstrumentationTestCase {
         JSONObject restored = setVideoHiding(false);
         assertEquals("One inline video remains after restoring it", 1, restored.getInt("players"));
         assertEquals("The video returns when hiding is off", 1, restored.getInt("visiblePlayers"));
+    }
+
+    public void testFacebookTallHomeVideoAllowsVerticalScrolling() throws Exception {
+        loadFixture(SocialSite.FACEBOOK, FACEBOOK_TALL_VIDEO_FIXTURE);
+        assertEquals("The snapshot contains an inline video post", "true", evaluate("""
+                const player = document.querySelector('[data-testid="story-photo-0"] video');
+                // Replay the live video's proportions independently of the sanitized layout.
+                const height = innerHeight * 545 / 691;
+                player.getBoundingClientRect = () => ({width: innerWidth, height, top: 0, bottom: height});
+                player.getBoundingClientRect().bottom > 0
+                """));
+        assertVerticalScrollBlocked(false);
+
+        evaluate("history.pushState(null, '', '/reel/_')");
+        assertVerticalScrollBlocked(true);
     }
 
     public void testFacebookFixedCommentComposerKeepsNavigationButtonsPadded() throws Exception {

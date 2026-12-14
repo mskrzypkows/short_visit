@@ -81,13 +81,8 @@
             // Feed videos on LinkedIn and Instagram fill most of the screen without being a full-screen video feed.
             if (linkedInSite) return false;
             if (instagramSite) return /^\/(reels?|[^/]+\/reel)(\/|$)/i.test(location.pathname);
-            if (/^\/(reel|reels|watch|videos)(\/|$)/i.test(location.pathname)) return true;
-            for (const video of document.querySelectorAll('video')) {
-                const rect = video.getBoundingClientRect();
-                if (rect.width >= innerWidth * .75 && rect.height >= innerHeight * .65
-                        && rect.bottom > 0 && rect.top < innerHeight) return true;
-            }
-            return false;
+            // Facebook's home feed can show tall inline video posts.
+            return /^\/(reel|reels|watch|videos)(\/|$)/i.test(location.pathname);
         }
 
         // Instagram Reels use touch-action: none and swipe from their own pointer and touch handlers,
